@@ -10,6 +10,7 @@ const icons={back:'M19 12H5m6-6-6 6 6 6',table:'M3 9a9 4 0 1 0 18 0a9 4 0 1 0-18
   grid:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
   pulse:'M3 12h4l3-8 4 16 3-8h4',clock:'M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0',
   chart:'M5 20V11M12 20V4M19 20v-6',folder:'M3 18V6q0-1 1-1h5l2 3h9q1 0 1 1v9q0 1-1 1H4q-1 0-1-1z',
+  diff:'M12 4v10M7 9h10M7 19h10',
   shrink:'M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5',spark:'M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z',list:'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
   chat:'M4 17V6q0-2 2-2h12q2 0 2 2v10q0 2-2 2H9l-5 3z',
   gear:'M4 6h9m4 0h3M4 12h3m4 0h9M4 18h8m4 0h4M17 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M11 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M16 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0'}
@@ -66,6 +67,7 @@ function toast(text) {
   $('toast').hidden=false
   toastTimer=setTimeout(()=>$('toast').hidden=true,4000)
 }
+let told=false,fresh=false
 const link=new Link({
   status(text) {
     linked=text
@@ -73,14 +75,28 @@ const link=new Link({
     $('status').className=link.online?'online':''
     controls()
     table?.controls()
+    // The lasting notification starts with the first contact and then follows the connection.
+    if (link.online?!told:told) native?.linked?.(told=link.online)
+    if (link.online && !document.hidden) offer()
   },
   state:update,
   persist(info) {
     if (native && !native.save(JSON.stringify(info))) throw Error('save')
     saved=info
+    fresh=true
   },
   failed(text) {show(false);toast(text)}
 })
+// Allowed only now, in the dialog or in the system settings: the background connection can start.
+window.noticesAllowed=()=>{if (link.online) native?.linked?.(true)}
+link.kept=()=>!!native?.keeps?.() && native.notificationsEnabled()
+// Right after pairing: without notifications nobody hears that a task is done.
+function offer() {
+  if (!fresh) return
+  fresh=false
+  if (native && !native.notificationsEnabled()) sheet(say`任务有结果时通知你？`,el('p','',say`任务结束或需要你确认时，手机会弹出通知。通知里不显示内容。`),
+    button(say`开启通知`,'primary',()=>{closeSheet();native.requestNotifications()}),button(say`以后再说`,'plain',closeSheet))
+}
 link.context=()=>({view,epoch:state?.epoch,seated:!!table?.open})
 // Resolves to undefined after telling the user about a failure.
 async function ask(op,params) {
@@ -91,6 +107,14 @@ async function ask(op,params) {
 }
 
 // ---- state from the computer ----
+// What the user should hear about while the app is not on screen, in this conversation and in all others.
+function news(before,s) {
+  const was=t=>before.tasks.find(o=>o.dir===t.dir && o.agent===t.agent),all=new Set()
+  if (s.request && s.request.key!==before.request?.key || s.tasks.some(t=>t.ask && !was(t)?.ask)) all.add('ask')
+  if (before.busy && !s.busy || s.tasks.some(t=>!t.busy && was(t)?.busy)) all.add('done')
+  if (before.round?.busy && !s.round?.busy) all.add('round')
+  return all
+}
 function update(s) {
   // A late answer about a project that is no longer on screen.
   if (view && (s.view.dir!==view.dir || s.view.agent!==view.agent) && s.projects.some(p=>p.dir===view.dir) && s.agents.some(a=>a.id===view.agent)) return
@@ -103,7 +127,7 @@ function update(s) {
     turns=s.turns
     drawFeed(moved || before?.session!==s.session)
   } else if (before?.loading!==s.loading || before?.trouble!==s.trouble) drawFeed()
-  if (document.hidden && before && (s.request && s.request.key!==before.request?.key || before.busy && !s.busy || !moved && before.round?.busy && !s.round?.busy)) native?.notifyDone()
+  if (document.hidden && before && !moved) for (const kind of news(before,s)) native?.notify(kind)
   $('round').hidden=!s.round
   $('round').classList.toggle('on',!!s.round?.busy)
   table.update(s)
@@ -286,6 +310,7 @@ function drawFeed(jump) {
     const foot=el('div','meta foot')
     if (t.ended) foot.append(el('span','',say`${clock(t.ended)} · 用时 ${span(t.ended-t.started)}`))
     if (t.answer) foot.append(button(say`复制`,'',()=>copy(t.answer)))
+    if (t.ended && t===turns.at(-1)) foot.append(button(say`看改动`,'',()=>showChanges()))
     if (foot.firstChild) parts.push(foot)
   }
   feed.replaceChildren(...parts)
@@ -358,67 +383,81 @@ function drawAsk() {
 }
 
 // ---- files to the computer ----
-let attached=[]
-function drawFiles() {
-  $('files').replaceChildren(...attached.map(a=>{
-    const box=el('div',a.failed?'bad':'')
-    if (a.thumb) box.appendChild(el('img')).src=a.thumb
-    box.append(el('span','',a.name+' · '+(tr(a.failed)||(a.ready?megabytes(a.size):Math.floor(a.sent/a.size*100)+'%'))),
-      icon(button('','',()=>detach(a)),'close'))
-    box.lastChild.setAttribute('aria-label',say`移除 ${a.name}`)
-    return box
-  }))
-  controls()
-}
-function release(a) {
-  if (a.thumb) URL.revokeObjectURL(a.thumb)
-  attached=attached.filter(x=>x!==a)
-}
-function detach(a) {
-  release(a)
-  drawFiles()
-  if (link.online) link.call('drop',{file:a.id}).catch(()=>{})
-}
-async function upload(a) {
-  try {
-    // Picking a file sends the app to the background for a moment.
-    for (let i=0;i<50 && !link.online;i++) await new Promise(r=>setTimeout(r,300))
-    while (a.sent<a.size) {
-      const data=encode(new Uint8Array(await a.file.slice(a.sent,a.sent+piece).arrayBuffer()))
-      if (!attached.includes(a)) return
-      await link.call('put',{file:a.id,name:a.name,size:a.size,offset:a.sent,data})
-      a.sent=Math.min(a.sent+piece,a.size)
-      drawFiles()
+// One tray for the message and one for the round table. Uploads of both go one after another.
+let line=Promise.resolve(),picking
+function tray(box,changed) {
+  const t={list:[],
+    get ready() {return t.list.every(a=>a.ready)},
+    get ids() {return t.list.map(a=>a.id)},
+    draw() {
+      box.replaceChildren(...t.list.map(a=>{
+        const item=el('div',a.failed?'bad':'')
+        if (a.thumb) item.appendChild(el('img')).src=a.thumb
+        item.append(el('span','',a.name+' · '+(tr(a.failed)||(a.ready?megabytes(a.size):Math.floor(a.sent/a.size*100)+'%'))),
+          icon(button('','',()=>{
+            t.release([a.id])
+            if (link.online) link.call('drop',{file:a.id}).catch(()=>{})
+          }),'close'))
+        item.lastChild.setAttribute('aria-label',say`移除 ${a.name}`)
+        return item
+      }))
+      changed()
+    },
+    release(ids) {
+      for (const a of t.list) if (ids.includes(a.id) && a.thumb) URL.revokeObjectURL(a.thumb)
+      t.list=t.list.filter(a=>!ids.includes(a.id))
+      t.draw()
+    },
+    async upload(a) {
+      try {
+        // Picking a file sends the app to the background for a moment.
+        for (let i=0;i<50 && !link.online;i++) await new Promise(r=>setTimeout(r,300))
+        while (a.sent<a.size) {
+          const data=encode(new Uint8Array(await a.file.slice(a.sent,a.sent+piece).arrayBuffer()))
+          if (!t.list.includes(a)) return
+          await link.call('put',{file:a.id,name:a.name,size:a.size,offset:a.sent,data})
+          a.sent=Math.min(a.sent+piece,a.size)
+          t.draw()
+        }
+        a.ready=true
+      } catch(e) {
+        a.failed='上传失败'
+        toast(e.message||say`无法读取这个文件`)
+      }
+      t.draw()
+    },
+    add(files) {
+      for (const file of files) {
+        if (t.list.length>=10) {toast(say`一次最多发送 10 个文件`);break}
+        if (!file.size || file.size>50*1048576) {toast(say`${file.name} 为空或超过 50 MB`);continue}
+        const a={id:uid(),file,name:file.name||'file.bin',size:file.size,sent:0,thumb:/^image\//.test(file.type)?URL.createObjectURL(file):''}
+        t.list.push(a)
+        line=line.then(()=>t.upload(a))
+      }
+      t.draw()
+    },
+    pick() {
+      const from=id=>()=>{
+        closeSheet()
+        picking=t
+        $(id).click()
+      }
+      sheet(say`添加图片或文件`,option(say`图片`,say`从相册选择，可多选`,false,from('pickImage')),option(say`文件`,say`每个不超过 50 MB`,false,from('pickFile')))
     }
-    a.ready=true
-  } catch(e) {
-    a.failed='上传失败'
-    toast(e.message||say`无法读取这个文件`)
   }
-  drawFiles()
+  return t
 }
-let line=Promise.resolve()
-function add(files) {
-  for (const file of files) {
-    if (attached.length>=10) {toast(say`一次最多发送 10 个文件`);break}
-    if (!file.size || file.size>50*1048576) {toast(say`${file.name} 为空或超过 50 MB`);continue}
-    const a={id:uid(),file,name:file.name||'file.bin',size:file.size,sent:0,thumb:/^image\//.test(file.type)?URL.createObjectURL(file):''}
-    attached.push(a)
-    line=line.then(()=>upload(a))
-  }
-  drawFiles()
-}
+const attached=tray($('files'),()=>controls())
 for (const id of ['pickImage','pickFile']) $(id).onchange=e=>{
-  add([...e.target.files])
+  (picking||attached).add([...e.target.files])
   e.target.value=''
 }
-$('attach').onclick=()=>sheet(say`添加到消息`,option(say`图片`,say`从相册选择，可多选`,false,()=>{closeSheet();$('pickImage').click()}),
-  option(say`文件`,say`每个不超过 50 MB`,false,()=>{closeSheet();$('pickFile').click()}))
+$('attach').onclick=attached.pick
 
 // ---- composer ----
 function controls() {
   input.placeholder=!state?say`等待电脑连接…`:state.busy?say`继续输入，会排在当前任务之后…`:say`输入任务…`
-  $('send').disabled=!link.online || !!input.sending || attached.some(a=>!a.ready) || !input.value.trim() && !attached.length
+  $('send').disabled=!link.online || !!input.sending || !attached.ready || !input.value.trim() && !attached.list.length
   input.style.height='auto'
   input.style.height=input.scrollHeight+'px'
 }
@@ -427,12 +466,11 @@ $('send').onclick=async()=>{
   const text=input.value,where=place()
   input.sending=true
   controls()
-  const sent=attached.slice()
-  const ok=await ask('send',{text:text.trim()?text:say`请查看我发来的文件。`,files:sent.map(a=>a.id)})
+  const sent=attached.ids
+  const ok=await ask('send',{text:text.trim()?text:say`请查看我发来的文件。`,files:sent})
   input.sending=false
   if (ok) {
-    sent.forEach(release)
-    drawFiles()
+    attached.release(sent)
     if (place()===where && input.value===text) input.value=''
     if (drafts[where]===text) drafts[where]=''
     feed.scrollTop=feed.scrollHeight
@@ -471,7 +509,7 @@ window.goBack=()=>{
   return true
 }
 // ---- round table ----
-table=roundTable({$,el,button,option,sheet,closeSheet,load,markdown,chip,ask,toast,copy,ago,clock,span,online:()=>link.online,
+table=roundTable({$,el,button,option,sheet,closeSheet,load,markdown,chip,ask,toast,copy,ago,clock,span,tray,preview,save:native?.createFile?save:null,online:()=>link.online,
   // The minutes become an ordinary task, which the user can change before sending it.
   hand(agent,text) {
     table.show(false)
@@ -607,6 +645,10 @@ function showStatus() {
       [l.ask?say`等待你确认`:tr(l.step),l.since && say`已运行 ${span(Date.now()-l.since)}`,l.queue && say`排队 ${l.queue} 条`,remarks(l.task)].filter(Boolean).join(' · '),l.here,()=>l.here?closeSheet():go(l))),
     ...(state.busy?[button(say`停止当前任务`,'danger',()=>{ask('stop',{target:state.busy?.id});closeSheet()})]:[]),
     row(say`权限模式`,tr(modeNames[state.mode]||state.mode)),row(say`模型`,state.model||say`默认`),row(say`电脑端已运行`,up<1?span(r.up):up<60?say`${up} 分`:say`${Math.floor(up/60)} 小时 ${up%60} 分`),
+    ...(r.newer?[el('p','note',r.service?say`电脑上已有新版本 ${r.newer}，重启电脑端后生效。`:say`电脑上已有新版本 ${r.newer}。请在运行电脑端的终端按 Ctrl+C，再重新启动。`)]:[]),
+    ...(r.service?r.leaving?[el('p','',say`任务结束后，电脑端会自动重启。`)]:[button(say`重启电脑端`,'quiet',()=>sheet(say`重启电脑端？`,
+      el('p','',r.active?say`还有 ${r.active} 项任务。全部结束后才会重启，不会中断任务。`:say`大约需要几秒，App 会自动重新连接。`),
+      button(say`确认重启`,'primary',async()=>{closeSheet();if (await ask('restart')) toast(r.active?say`任务结束后，电脑端会自动重启。`:say`正在重启电脑端…`)}),button(say`取消`,'quiet',closeSheet)))]:[]),
     ...(r.resume?[button(say`复制在电脑上继续的命令`,'quiet',()=>copy(r.resume))]:[])]
   })
 }
@@ -653,6 +695,59 @@ function showFile(path,back) {
     ...(state.wechat?[button(say`发到微信`,'quiet',async()=>{closeSheet();const t=await ask('share',{path});if (t) toast(t)})]:[]),
     button(say`返回`,'plain',()=>showFiles(back)))
 }
+// ---- what changed in the project, from git ----
+const kinds={N:'新文件',A:'新文件',D:'已删除',M:'已修改',T:'已修改'}
+const amount=f=>{
+  const box=el('span','amount')
+  if (f.binary) box.append(say`图片或大文件`)
+  else if (f.add!==undefined) box.append(el('b','add','+'+f.add),' ',el('b','del','−'+f.del))
+  return box
+}
+function showChanges(rev='') {
+  load(say`代码改动`,say`正在读取…`,'changes',{rev},r=>{
+    if (!r.git) return [el('p','',say`这个项目没有用 git 管理，所以看不到改动。可以让 Agent 运行 git init 并提交一次，之后的改动就会显示在这里。`)]
+    const commit=r.rev && r.commits.find(c=>c.id===r.rev),nodes=[]
+    if (r.rev) nodes.push(button(say`返回还没提交的改动`,'quiet',()=>showChanges()),el('p','',commit?commit.title+' · '+ago(commit.time):r.rev.slice(0,8)))
+    if (r.total) {
+      const sum=row(say`${r.total} 个文件`,'')
+      sum.lastChild.replaceWith(amount(r))
+      nodes.push(...(r.rev?[]:[el('h3','',r.branch?say`还没提交 · 分支 ${r.branch}`:say`还没提交`)]),sum,...r.files.map(f=>{
+        const at=f.path.lastIndexOf('/'),b=option(f.path.slice(at+1),[tr(kinds[f.kind]||'已修改'),f.path.slice(0,Math.max(0,at))].filter(Boolean).join(' · '),false,()=>showDiff(f,r.rev))
+        b.classList.add('changed')
+        b.append(amount(f))
+        return b
+      }))
+      if (r.total>r.files.length) nodes.push(el('p','',say`只显示前 ${r.files.length} 个文件。`))
+    } else nodes.push(el('p','',r.rev?say`这次提交没有改动这个项目的文件。`:say`没有还没提交的改动。`))
+    if (!r.rev && r.commits.length) nodes.push(el('h3','',say`最近的提交`),...r.commits.map(c=>option(c.title,ago(c.time),false,()=>showChanges(c.id))))
+    return nodes
+  })
+}
+function showDiff(f,rev,words) {
+  load(f.path.split('/').pop(),say`正在读取…`,'diff',{path:f.path,rev,words},d=>{
+    const nodes=[el('p','path',d.path)]
+    if (d.hunks.length) {
+      const picks=el('div','picks'),box=el('div','diff'+(d.prose?' prose':''))
+      picks.append(button(say`逐词对比`,d.words?'on':'',()=>showDiff(f,rev,true)),button(say`逐行对比`,d.words?'':'on',()=>showDiff(f,rev,false)))
+      for (const h of d.hunks) {
+        box.append(el('div','at',say`第 ${h.at} 行`+(h.title?' · '+h.title:'')))
+        for (const l of h.lines) {
+          const whole=l.length && l.every(p=>p[0]===l[0][0])?l[0][0]:' ',line=el('div',{'+':'add','-':'del',' ':''}[whole])
+          line.append(...l.map(([k,t])=>k===' '||k===whole?t:el(k==='+'?'ins':'del','',t)))
+          if (!line.textContent) line.append(' ')
+          box.append(line)
+        }
+      }
+      nodes.push(picks,box)
+      if (d.cut) nodes.push(el('p','',say`改动太长，只显示开头部分。`))
+    } else nodes.push(el('p','',d.binary?say`图片或大文件无法逐行对比，可以打开看现在的内容。`:say`内容没有变化。`))
+    const open=isImage(d.path)||isText(d.path)
+    if (f.kind!=='D' && !rev && open) nodes.push(button(say`查看整个文件`,'quiet',()=>preview(d.full)))
+    if (!rev) nodes.push(button(say`在消息里提到它`,'quiet',()=>{closeSheet();write(d.full+' ')}))
+    nodes.push(button(say`返回`,'plain',()=>showChanges(rev)))
+    return nodes
+  })
+}
 function showEffort() {
   const set=async value=>{
     const r=await ask('set',{name:'effort',value})
@@ -688,6 +783,7 @@ $('tools').onclick=()=>{
   tile('clock',say`历史记录`,say`当前会话`,()=>showHistory())
   tile('chart',say`模型用量`,u?.size?say`上下文 ${Math.round(u.used/u.size*100)}%`:say`额度和上下文`,showUsage)
   tile('folder',say`项目文件`,state.projects.find(p=>p.dir===view.dir)?.name||say`查看和保存`,()=>showFiles())
+  tile('diff',say`代码改动`,say`改了哪几行`,()=>showChanges())
   tile('spark',say`思考强度`,state.effort||say`默认`,showEffort)
   tile('shrink',say`压缩上下文`,say`腾出空间`,showCompact)
   tile('list',say`常用指令`,say`填入输入框`,()=>sheet(say`常用指令`,...phrases.map(([name,text])=>option(tr(name),tr(text),false,()=>{closeSheet();write(tr(text))}))))
@@ -703,6 +799,18 @@ $('settings').onclick=()=>{
   nodes.push(spoken,row(say`版本`,say`App ${mine.name||say`未知`} · 电脑端 ${state?.version||say`未知`}`))
   if (newer()) nodes.push(button(say`更新 App 到 ${newer().version}`,'primary',()=>$('update').click()))
   if (native && !native.notificationsEnabled()) nodes.push(button(say`开启系统通知`,'quiet',()=>{native.requestNotifications();closeSheet()}))
+  if (native?.keeps && native.notificationsEnabled()) {
+    const kept=row(say`后台连接`,''),picks=el('div','langs')
+    const draw=()=>picks.replaceChildren(...[[true,say`开`],[false,say`关`]].map(([on,name])=>button(name,native.keeps()===on?'on':'',()=>{
+      native.setKeeps(on)
+      if (on) native.linked(link.online)
+      draw()
+    })))
+    draw()
+    kept.lastChild.replaceWith(picks)
+    nodes.push(kept,el('p','',say`开启后，App 在后台也保持连接，任务有结果时弹出通知，通知栏会一直显示一条「已连接」。如果仍收不到，请在系统的电池设置里允许 App 在后台运行，不同手机的叫法不同。`),
+      button(say`打开系统的应用设置`,'quiet',()=>native.openBattery()))
+  }
   nodes.push(button(say`重新连接`,'quiet',()=>{closeSheet();link.start(saved)}),button(say`移除配对`,'danger',()=>
     sheet(say`移除这台电脑？`,el('p','',say`手机上的密钥会被删除。电脑上的任务继续执行。重新配对时，请在电脑的启动命令后加 --pair。`),
       button(say`确认移除`,'danger',()=>{
@@ -735,7 +843,7 @@ function redraw() {
   drawFeed()
   update(state)
   drawAsk()
-  drawFiles()
+  attached.draw()
   table.redraw()
 }
 const waiting=()=>empty(say`正在连接电脑…`,say`请保持手机上的 Tailscale 已连接，电脑端程序正在运行。`)
@@ -792,13 +900,18 @@ $('scan').onclick=async()=>{
   } catch {closeSheet();toast(say`无法打开摄像头，请允许相机权限或手动输入`)}
 }
 document.addEventListener('visibilitychange',()=>{
-  if (!document.hidden) link.wake?.()
-  else {
+  if (!document.hidden) {
+    link.wake?.()
+    native?.seen?.()
+    window.noticesAllowed()
+  } else {
     if (stream) closeSheet()
     // Tells the computer that reminders should go to WeChat again.
     if (link.online) link.call('sync').catch(()=>{})
   }
 })
+// Another network: no need to wait for the next attempt.
+addEventListener('online',()=>{if (!link.online && (!document.hidden || link.kept())) link.wake?.()})
 speak(native?.language?.() ?? (navigator.language.startsWith('zh')?'zh':'en'))
 drawLanguages($('language'))
 try {saved=JSON.parse(native?.read()||'null')} catch {saved={}}

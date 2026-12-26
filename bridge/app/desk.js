@@ -1,12 +1,13 @@
 // What the phone app can see and do. Shares projects, conversations and tasks with WeChat.
 import {randomBytes} from 'node:crypto'
-import {appendFileSync,closeSync,mkdirSync,openSync,readdirSync,readSync,rmSync,statSync,writeFileSync} from 'node:fs'
+import {appendFileSync,closeSync,mkdirSync,openSync,readdirSync,readFileSync,readSync,rmSync,statSync,writeFileSync} from 'node:fs'
 import {readdir,stat} from 'node:fs/promises'
 import {homedir,hostname} from 'node:os'
 import {basename,dirname,join,relative,resolve,sep} from 'node:path'
 import {imageType,mimeOf,names,safeName} from '../wechat/hub.js'
 import {maxMedia} from '../wechat/ilink.js'
 import {modes} from '../wechat/sessions.js'
+import {changes,diff} from './changes.js'
 import {Table} from './table.js'
 
 const queueLimit=5,fileLimit=10
@@ -38,8 +39,8 @@ export async function recent(root,{limit=8,most=20000,time=1000}={}) {
 }
 
 export class Desk {
-  constructor(hub,{version='',release=null}={}) {
-    Object.assign(this,{hub,version,release})
+  constructor(hub,{version='',release=null,root=''}={}) {
+    Object.assign(this,{hub,version,release,root})
     // Commands made for an earlier run of this program are refused.
     this.epoch=randomBytes(9).toString('hex')
     this.uploads=new Map()
@@ -131,9 +132,13 @@ export class Desk {
     }
     return {turns,more}
   }
+  // The version on disk. Another one than the running version means that a restart is due.
+  installed() {
+    try {return JSON.parse(readFileSync(join(this.root,'package.json'),'utf8')).version} catch {return this.version}
+  }
   status(lane) {
-    const {hub}=this,id=lane.config.session,quote=s=>`'${s.replaceAll("'","'\\''")}'`
-    return {resume:id?`cd ${quote(lane.dir)} && ${quote(hub.bins[lane.agent])} ${lane.agent==='codex'?'resume':'--conversation'} ${id}`:'',up:Date.now()-hub.started,lanes:[...hub.lanes.values()].filter(l=>l===lane || l.busy || l.unseen).map(l=>({dir:l.dir,agent:l.agent,name:basename(l.dir),
+    const {hub}=this,newest=this.root?this.installed():this.version,id=lane.config.session,quote=s=>`'${s.replaceAll("'","'\\''")}'`
+    return {service:!!this.service,leaving:!!this.service?.leaving,newer:newest===this.version?'':newest,active:hub.active(),resume:id?`cd ${quote(lane.dir)} && ${quote(hub.bins[lane.agent])} ${lane.agent==='codex'?'resume':'--conversation'} ${id}`:'',up:Date.now()-hub.started,lanes:[...hub.lanes.values()].filter(l=>l===lane || l.busy || l.unseen).map(l=>({dir:l.dir,agent:l.agent,name:basename(l.dir),
       here:l===lane,busy:!!l.busy,ask:!!l.requests.length,step:l.busy?l.step:l.unseen?'已结束，还没查看':'空闲',since:l.busy?l.since:null,
       task:l.busy?cut(l.busy.text,120):'',queue:l.queue.length}))}
   }
@@ -246,7 +251,12 @@ export class Desk {
     else if (m.op==='usage') return hub.quota(lane)
     else if (m.op==='history') return this.history(lane,m.count)
     else if (m.op==='status') return this.status(lane)
-    else if (m.op==='files') return this.files(lane,m.path)
+    else if (m.op==='restart') {
+      if (!this.service) throw Error('电脑端不在后台运行，请在电脑上重新启动')
+      this.service.leave()
+    } else if (m.op==='files') return this.files(lane,m.path)
+    else if (m.op==='changes') return changes(lane.dir,m.rev,p=>hub.sendable(p,lane.dir))
+    else if (m.op==='diff') return diff(lane.dir,m,p=>hub.sendable(p,lane.dir))
     else if (m.op==='compact') hub.compact(lane,'app')
     else if (m.op==='set') {
       if (m.name==='mode' && Object.hasOwn(modes,m.value)) lane.config.mode=m.value
@@ -260,9 +270,10 @@ export class Desk {
       else throw Error('无效的设置')
       return hub.setting(lane)
     } else if (m.op==='table-say') {
-      if (typeof m.text!=='string' || !m.text.trim() || m.text.length>8000) throw Error('请输入 1 至 8000 个字符')
-      this.table.say(lane.dir,m.text.trim(),m.to||undefined)
-    } else if (m.op==='table-again') this.table.again(lane.dir)
+      if (typeof m.text!=='string' || !m.text.trim() && !m.files?.length || m.text.length>8000) throw Error('请输入 1 至 8000 个字符')
+      this.table.say(lane.dir,m.text.trim()||'请看我放到桌面上的文件。',m.to||undefined,()=>this.take(m.files))
+    } else if (m.op==='table-again') this.table.again(lane.dir,m.rounds)
+    else if (m.op==='table-export') return this.table.export(lane.dir,m.place,m.language)
     else if (m.op==='table-sum') this.table.sum(lane.dir,m.by)
     else if (m.op==='table-stop') await this.table.stop(lane.dir)
     else if (m.op==='table-new') this.table.fresh(lane.dir)

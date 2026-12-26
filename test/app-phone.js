@@ -45,7 +45,9 @@ const f=fixture({release})
 const server=secure({cert,key}).listen(0,'127.0.0.1')
 await once(server,'listening')
 const host=name+':'+server.address().port
-let code,leave=await serveApp({server,desk:f.desk,state:f.state,save:f.save,host,onInvite:c=>{code=c}})
+let code
+const serve=()=>serveApp({server,desk:f.desk,state:f.state,save:f.save,host,onInvite:c=>{code=c}})
+let leave=await serve()
 
 execFileSync('bash',['scripts/phone.sh','--create'],{stdio:'inherit'})
 // Read-only: whatever happens here is gone afterwards.
@@ -60,7 +62,8 @@ const open=async()=>{
 const attach=async()=>{
   await until('App 启动',()=>shell('pidof',pkg))
   device ||= await until('连接模拟器',async()=>(await _android.devices({port:5038})).find(d=>d.serial()===serial),15000)
-  const page=await (await device.webView({pkg},{timeout:20000})).page()
+  // Connecting has no time limit of its own and sometimes never ends right after the start.
+  const page=await Promise.race([device.webView({pkg},{timeout:20000}).then(v=>v.page()),sleep(30000).then(()=>{throw Error('没有连上 App 的页面')})])
   page.setDefaultTimeout(15000)
   return page
 }
@@ -70,8 +73,9 @@ const detach=async()=>{
 }
 const online=page=>page.waitForSelector('#status.online')
 const installed=async()=>Number(/versionCode=(\d+)/.exec(await shell('dumpsys','package',pkg))?.[1])
-const notice=async()=>{
-  const all=(await shell('dumpsys','notification','--noredact')).split('NotificationRecord(').filter(r=>r.includes('pkg='+pkg) && /android\.text=/.test(r))
+// With `lasting` the one that stands for the connection, otherwise the news.
+const notice=async(lasting=false)=>{
+  const all=(await shell('dumpsys','notification','--noredact')).split('NotificationRecord(').filter(r=>r.includes('pkg='+pkg) && /android\.text=/.test(r) && /channel=link/.test(r.slice(0,2000))===lasting)
   return all.map(r=>/android\.title=\w+ \((.*)\)/.exec(r)?.[1]+' | '+/android\.text=\w+ \((.*)\)/.exec(r)?.[1])
 }
 const tap=async pattern=>{
@@ -122,7 +126,7 @@ const inspect=async(page,where,...known)=>{
   assert.doesNotMatch(r.text,/[\u4e00-\u9fff（）：？，。「」]/,where)
   assert.deepEqual({cut:r.cut,wide:r.wide},{cut:[],wide:false},where)
 }
-const background=async(page,wait)=>{
+const background=async(page,wait,meanwhile=async()=>{})=>{
   await page.fill('#message','task')
   await page.click('#send')
   await page.waitForSelector('#live')
@@ -131,6 +135,7 @@ const background=async(page,wait)=>{
   await shell('service','call','notification','1').catch(()=>{})
   await shell('input','keyevent','KEYCODE_HOME')
   await sleep(wait)
+  await meanwhile()
   const before=(await notice()).length
   f.sessions.findLast(s=>s.mode!=='plan' && s.sent.length).emit({type:'done',ok:true,text:'done'})
   return until('通知',async()=>{const n=await notice();return n.length>before && n},8000).catch(()=>[])
@@ -165,7 +170,10 @@ try {
     await shell('appops','set',pkg,'REQUEST_INSTALL_PACKAGES','allow')
     await page.click('#update')
     await page.click('#content .primary')
-    await tap(/^(Update|更新)$/i)
+    // Android asks, or installs right away when it trusts the source.
+    let asked=true
+    await Promise.any([tap(/^(Update|更新)$/i),until('更新完成',async()=>await installed()===release.code,60000).then(()=>{asked=false})])
+    step(asked?'系统要求确认更新，已确认':'系统没有要求确认，直接更新')
     await until('更新完成',async()=>await installed()===release.code,60000)
     const told=await until('更新通知',async()=>{const n=await notice();return n.length && n})
     await shade('updated')
@@ -211,7 +219,8 @@ try {
     step('圆桌会议: 发言、画面和返回键正常')
   }
   let told=await background(page,3000)
-  assert.match(told.join(),/A task has news/)
+  assert.match(told.join(),/A task has ended/)
+  assert.match((await notice(true)).join(),/Connected\. You will hear/)
   await shade('notice-en')
   step('英文通知: '+told)
   page=await open()
@@ -220,13 +229,51 @@ try {
   await page.click('#content .langs button:text("中文")')
   await page.click('#close')
   told=await background(page,3000)
-  assert.match(told.join(),/任务状态已更新/)
+  assert.match(told.join(),/任务已结束/)
   await shade('notice-zh')
   step('在 App 里改成中文后的通知: '+told)
   page=await open()
   await online(page)
-  told=await background(page,75000)
-  step('在后台 75 秒后任务完成: '+(told.length?'有通知 '+told:'没有通知，系统已冻结后台的 App'))
+  // Long enough for Android to freeze an ordinary app. Meanwhile the computer side restarts.
+  told=await background(page,75000,async()=>{
+    leave()
+    server.closeAllConnections()
+    assert.match((await until('中断提示',async()=>{const n=await notice(true);return /重连/.test(n) && n})).join(),/正在重连/)
+    leave=await serve()
+    await until('后台重连',async()=>/已连接/.test(await notice(true)),60000)
+    step('在后台断线后自动重连')
+  })
+  assert.match(told.join(),/任务已结束/,'told although in the background for long')
+  step('在后台 75 秒后任务完成: '+told)
+  // The deepest sleep: screen off, no charger, network only for those that hold a lasting connection.
+  page=await open()
+  await online(page)
+  told=await background(page,3000,async()=>{
+    await shell('dumpsys','battery','unplug')
+    await shell('input','keyevent','KEYCODE_SLEEP')
+    await sleep(1000)
+    assert.match(await shell('dumpsys','deviceidle','force-idle'),/forced in to deep idle/)
+    await sleep(25000)
+  })
+  const depth=await shell('dumpsys','deviceidle','get','deep')
+  await shell('dumpsys','deviceidle','unforce')
+  await shell('dumpsys','battery','reset')
+  await shell('input','keyevent','KEYCODE_WAKEUP')
+  await shell('wm','dismiss-keyguard')
+  step(`深度休眠 (${depth}) 中任务完成: ${told.length?told:'没有通知'}`)
+  assert.match(told.join(),/任务已结束/)
+  // The user's choice.
+  page=await open()
+  await online(page)
+  assert.equal((await notice()).length,0,'news are gone once the app is open')
+  await page.click('#settings')
+  await page.click('#content .langs button:text-is("关")')
+  await until('常驻通知消失',async()=>!(await notice(true)).length)
+  await page.click('#content .langs button:text-is("开")')
+  await until('常驻通知回来',async()=>(await notice(true)).length)
+  await snap('settings')
+  await page.click('#close')
+  step('后台连接可以在设置里关闭和开启')
   page=await open()
   await online(page)
   step('回到前台后恢复在线')
@@ -236,6 +283,22 @@ try {
   assert.equal(await page.textContent('#welcome h1'),'Connect your computer')
   await inspect(page,'#welcome')
   step('英文手机首次打开: 英文')
+  // Notifications allowed only after pairing: the background connection starts at that moment.
+  leave()
+  server.closeAllConnections()
+  delete f.state.app
+  leave=await serve()
+  await page.click('#manual')
+  await page.fill('#code',code)
+  await page.click('#content .primary')
+  await page.click('#content .primary')
+  await online(page)
+  await page.waitForSelector('#content .primary:text("Turn on")')
+  assert.equal((await notice(true)).length,0)
+  await page.click('#content .primary')
+  await tap(/^Allow$/i)
+  assert.match((await until('允许后的常驻通知',async()=>{const n=await notice(true);return n.length && n})).join(),/Connected/)
+  step('配对后才允许通知: 后台连接随即开始')
   await detach()
   await shell('setprop','persist.sys.locale','zh-CN')
   await shell('setprop','sys.boot_completed','0')

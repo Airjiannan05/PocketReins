@@ -42,7 +42,7 @@ function environment() {
   return {...agentEnvironment(),AGY_CLI_DISABLE_AUTO_UPDATE:'true'}
 }
 
-const effortNames={none:'关闭',minimal:'极低',low:'低',medium:'中',high:'高',xhigh:'很高',max:'最高',ultra:'极限'}
+const effortNames={none:'不思考',minimal:'极低',low:'低',medium:'中',high:'高',xhigh:'很高',max:'最高',ultra:'极限'}
 export const effort=id=>({id,name:effortNames[id]||id})
 
 class Process {

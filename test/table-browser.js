@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {createHash,X509Certificate} from 'node:crypto'
 import {once} from 'node:events'
-import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync} from 'node:fs'
+import {existsSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,rmSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {createServer as secure} from 'node:https'
 import {tmpdir} from 'node:os'
@@ -43,7 +43,7 @@ const notes=n=>page.waitForFunction(n=>document.querySelectorAll('#cards .note[d
 const text=s=>page.textContent(s)
 try {
   await page.addInitScript(()=>{window.ConnectNative={read:()=>'',save:()=>true,clear:()=>true,language:()=>'zh',setLanguage(){},notificationsEnabled:()=>true,
-    notifyDone:()=>{window.notified=(window.notified||0)+1},version:()=>'{}'}})
+    notify:k=>{(window.told||=[]).push(k)},version:()=>'{}'}})
   await page.goto('http://127.0.0.1:'+pages.address().port)
   await page.click('#manual')
   await page.fill('#code',code)
@@ -118,7 +118,7 @@ try {
   await snap('cards')
 
   // In the background the phone tells when a round is over, once.
-  await page.evaluate(()=>{window.notified=0;Object.defineProperty(document,'hidden',{get:()=>window.away,configurable:true});window.away=true})
+  await page.evaluate(()=>{window.told=[];Object.defineProperty(document,'hidden',{get:()=>window.away,configurable:true});window.away=true})
   await page.click('#again')
   await page.waitForSelector('#speaking .live')
   for (let i=0;i<2;i++) {
@@ -127,8 +127,37 @@ try {
     await notes(n+1)
     if (!i) await page.waitForSelector('#speaking .live')
   }
-  await page.waitForFunction(()=>window.notified===1)
+  await page.waitForFunction(()=>String(window.told)==='round')
   await page.evaluate(()=>{window.away=false})
+
+  // Two rounds in a row with a picture on the table.
+  const answer=async text=>{
+    const n=await page.locator('#cards .note[data-card]').count()
+    await page.waitForSelector('#speaking .live')
+    f.desk.table.room(f.projects[0]).seats[await page.evaluate(()=>document.querySelector('#speaking .live').classList[2])].session.emit({type:'done',ok:true,text})
+    await notes(n+1)
+  }
+  await page.click('#more')
+  await snap('rounds')
+  await page.click('#content .option:has-text("连续 2 轮")')
+  await page.waitForFunction(()=>/第 1 轮，共 2 轮/.test(document.querySelector('#halt').textContent))
+  await page.setInputFiles('#pickImage',[])
+  await page.click('#pin')
+  await page.click('#close')
+  await page.click('#pin')
+  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.click('#content .option:has-text("图片")')])
+  await chooser.setFiles({name:'图表.png',mimeType:'image/png',buffer:f.png})
+  await page.waitForFunction(()=>document.querySelector('#pins div') && !document.querySelector('#speak').disabled)
+  assert.equal(await page.locator('#files div').count(),0,'not added to the ordinary message')
+  await page.evaluate(()=>{document.querySelector('#toast').hidden=true})
+  await snap('pinned')
+  await page.click('#speak')
+  await page.waitForSelector('.note.you .file:has-text("图表.png")')
+  assert.equal(await page.locator('#pins div').count(),0)
+  await answer('先看图。');await answer('图里的趋势很清楚。')
+  await page.waitForFunction(()=>/第 2 轮，共 2 轮/.test(document.querySelector('#halt').textContent))
+  await answer('同意。');await answer('没有补充。')
+  await page.waitForSelector('#again:not([hidden])')
 
   // Asking a seat by tapping the figure; the empty chair explains itself.
   const scene=await page.locator('#scene').boundingBox(),tap=(x,y)=>page.mouse.click(scene.x+x/130*scene.width,scene.y+y/100*scene.height)
@@ -160,6 +189,12 @@ try {
   await page.click('#meetings')
   await page.click('#content .option')
   await page.waitForSelector('.note.sum')
+  await page.click('.note.sum .foot button:text("保存记录")')
+  await page.waitForSelector('#content .path')
+  await snap('save')
+  await page.click('#content button:text("存到项目文件夹")')
+  await page.waitForFunction(()=>/已存到项目：圆桌会议-/.test(document.querySelector('#toast').textContent))
+  assert.equal(readdirSync(f.projects[0]).filter(n=>n.endsWith('.md')).length,1)
 
   // The minutes become a draft of an ordinary task. Nothing is sent by itself.
   const before=f.sessions.length
@@ -193,7 +228,7 @@ try {
   await snap('en')
   await page.click('#meetings')
   await page.waitForSelector('#content .option')
-  assert.match(await text('#content'),/9 cards/)
+  assert.match(await text('#content'),/14 cards/)
   assert.deepEqual(errors,[])
   console.log('PASS')
 } catch(e) {

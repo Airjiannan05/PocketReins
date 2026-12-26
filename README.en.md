@@ -53,7 +53,17 @@ On your phone, open [Releases](../../releases/latest), download `PocketReins-<ve
 
 In the app, tap **Scan pairing code** and scan the QR code in the terminal. Check the address, then confirm. The code is valid for 5 minutes.
 
-From then on, just run `./pocketreins app`. Projects and pairing are kept. Leave the terminal running and keep the computer awake.
+From then on, just run `./pocketreins app`. Projects and pairing are kept. Keep the computer awake.
+
+**5. Run in the background (optional)**
+
+To avoid keeping a terminal open, press Ctrl+C after pairing and run:
+
+```bash
+./pocketreins service install
+```
+
+You can then close the terminal. It starts whenever you log in to the computer.
 
 ## Usage
 
@@ -67,6 +77,7 @@ From then on, just run `./pocketreins app`. Projects and pairing are kept. Leave
 | Send pictures and files | Tap **+**. Up to 10 per message, 50 MB each |
 | Get a file from the computer | Ask for it, for example "send me the compiled PDF", or browse **Tools → Files** |
 | See progress, history and usage | Tap **Tools** |
+| See which lines an agent changed | Tap **Changes** below the reply, or **Tools → Changes**. The project needs git |
 | Let both agents discuss | Tap **Table** next to the input box, see below |
 | Change the language | Choose 中文 or English on the first screen or in Settings |
 | Free up context | **Tools → Compact**. This uses some quota |
@@ -80,6 +91,16 @@ From then on, just run `./pocketreins app`. Projects and pairing are kept. Leave
 | Analyze only | Does not change files |
 | Skip approvals | Runs any command without asking. Switch back when you are done |
 
+**Changes**
+
+![Changes: the list of files, a paper compared by word and code compared by line](docs/images/changes.png)
+
+Lists what is not committed yet and the last few commits. Tap a file to see what changed. Papers and documents are compared by word, code by line, and you can switch. This only shows changes and never touches the project.
+
+**Notifications**
+
+The app stays connected in the background and notifies you when a task ends, something needs your approval or a round table is done. Notifications show no content. Android requires a lasting "Connected" notification for this. Turn it off in **Settings → Stay connected** if you do not need it.
+
 **Round table**
 
 ![The round table in pixel art: a question, the discussion and the minutes](docs/images/table.png)
@@ -87,13 +108,15 @@ From then on, just run `./pocketreins app`. Projects and pairing are kept. Leave
 You, Codex and Antigravity discuss the current project. The seat for a third agent is still empty. Whatever anyone says becomes a card on the table that everybody reads.
 
 1. Ask a question. In the first round all write at the same time without seeing each other, so nobody is swayed.
-2. Tap **Another round**: they read the new cards and respond in turn. You can speak at any time, or tap a figure to ask only that one.
+2. Tap **Another round**: they read the new cards and respond in turn. You can speak at any time, or tap a figure to ask only that one. Tap **Keep going** for 2 or 3 rounds in a row.
 3. Tap **Sum up** and choose who writes the conclusion, agreements, disagreements and next steps.
 4. Tap **Hand to Codex**: the minutes go into the input box of the normal conversation, and you send them when you are ready.
 
 The settings icon at the top gives each seat its own model and thinking level. By default they are the same as in the normal conversation. Each card notes the model it was written with.
 
-Meetings are read-only, and every command an agent asks for is refused. Each round uses one turn of every agent's quota, and rounds never continue on their own without you. Each project keeps its last 10 meetings.
+Tap **+** next to the input to put pictures or files on the table for everybody. **Save** below the minutes keeps the whole meeting as a Markdown file, on your phone or in the project folder.
+
+Meetings are read-only, and every command an agent asks for is refused. Each round uses one turn of every agent's quota, with at most 3 rounds in a row. They end early if someone could not speak. Each project keeps its last 10 meetings.
 
 **WeChat reminders**: start once with `--login` and scan the code with WeChat. When the app is in the background, you then get a WeChat reminder whenever a task finishes, fails or needs approval. Reminders contain no task content.
 
@@ -137,11 +160,14 @@ Scan the code in the terminal with WeChat, then send the bot `/menu` or a task. 
 | `--project folder` | A folder the phone may use. Repeat for more. Replaces the previous list |
 | `--pair` | Revoke the old phone and pair again |
 | `--unpair` | Revoke the phone and exit |
+| `./pocketreins service install` | Run in the background and start at login. Needs Linux with systemd |
+| `./pocketreins service status` | Show whether it runs and has tasks |
+| `./pocketreins service restart` | Restart once all tasks are done. There are also `stop`, `start`, `logs` and `uninstall` |
 | `--login` / `./pocketreins wechat --logout` | Sign in to WeChat / delete the WeChat sign-in |
 
 ### Updating
 
-Stop the computer side, replace it with the new release, reinstall the dependencies and start it. Once connected, the app offers the new version. Tap to update, and the pairing is kept. App 2.1.0 and earlier must be updated by hand once.
+Replace the program with the new release, reinstall the dependencies and restart the computer side. In a terminal, press Ctrl+C and start it again. In the background, run `./pocketreins service install` in the folder of the new version. It waits for running tasks and then switches over. Once connected, the app offers the new version. Tap to update, and the pairing is kept. App 2.1.0 and earlier must be updated by hand once.
 
 ## How it works
 
@@ -201,7 +227,8 @@ Both use one JSON-RPC message per line. Antigravity speaks the [Agent Client Pro
 
 **Limits**
 
-- Android freezes the app about a minute after it goes to the background. After that it shows no notifications until you open it again. Tasks on the computer carry on. For dependable reminders, sign in to WeChat.
+- The battery savers of some phones still close apps in the background. If you miss notifications, allow background activity for PocketReins in the system settings. Swiping the app away also ends its notifications. Tasks on the computer carry on. For more dependable reminders, sign in to WeChat.
+- To change the projects or pair again while it runs in the background, run `./pocketreins service stop`, start once with `./pocketreins app --project …` or `--pair`, press Ctrl+C and run `./pocketreins service start`. After changing your proxy or the location of Node.js, run `./pocketreins service install` again.
 - Antigravity uses the command-line conversation store, so conversations from the desktop app do not appear.
 - Do not send messages to the same session from the computer and the phone at the same time.
 - Stopping a task does not undo changes already written. Commit important projects to git first.

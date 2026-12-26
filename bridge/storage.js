@@ -1,8 +1,21 @@
 import {createHash,randomBytes,createCipheriv,createDecipheriv} from 'node:crypto'
 import {readFileSync,writeFileSync,mkdirSync,renameSync,existsSync,chmodSync,unlinkSync} from 'node:fs'
-import {join} from 'node:path'
+import {basename,join} from 'node:path'
 import {homedir} from 'node:os'
 
+const held=new Set()
+// After a crash or a power cut the number in the lock may belong to some other program by now.
+function running(pid,lock) {
+  if (held.has(lock)) return true
+  try {process.kill(pid,0)} catch(e) {if (e.code==='ESRCH') return false}
+  try {
+    const args=readFileSync(`/proc/${pid}/cmdline`,'utf8').split('\0')
+    return pid!==process.pid && args.some(a=>basename(a)===basename(process.argv[1]||''))
+  } catch(e) {
+    // Without /proc the number is all there is. With it, the program has just ended.
+    return !existsSync('/proc/self/cmdline')
+  }
+}
 export function storage(cwd,demo,root=join(homedir(),'.local','share','connect-pocket')) {
   const id=createHash('sha256').update(JSON.stringify([cwd,demo])).digest('hex').slice(0,24)
   const dir=join(root,id)
@@ -10,12 +23,15 @@ export function storage(cwd,demo,root=join(homedir(),'.local','share','connect-p
   chmodSync(dir,0o700)
   const lock=join(dir,'pid')
   if (existsSync(lock)) {
-    try { process.kill(Number(readFileSync(lock,'utf8')),0); throw Error('此项目已在运行，请先退出之前的进程') }
-    catch(e) { if (e.code!=='ESRCH') throw e }
+    if (running(Number(readFileSync(lock,'utf8')),lock)) throw Error('PocketReins 已在运行。在终端里运行的，请先按 Ctrl+C 停止；在后台运行的，请先运行 ./pocketreins service stop')
     unlinkSync(lock)
   }
   writeFileSync(lock,String(process.pid),{flag:'wx',mode:0o600})
-  const release=()=>{try {unlinkSync(lock)} catch {}}
+  held.add(lock)
+  const release=()=>{
+    held.delete(lock)
+    try {unlinkSync(lock)} catch {}
+  }
   process.once('exit',release)
   const keyPath=join(dir,'key')
   const file=join(dir,'history')

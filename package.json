@@ -1,7 +1,7 @@
 {
   "name": "pocketreins",
   "private": true,
-  "version": "2.5.1",
+  "version": "2.6.0",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -17,6 +17,7 @@
     "check:secrets": "node scripts/secrets.js",
     "android": "bash scripts/android.sh",
     "release": "bash scripts/release.sh",
+    "test:service": "node test/service.js",
     "phone": "bash scripts/phone.sh",
     "test:phone": "node test/app-phone.js"
   },

@@ -1,10 +1,11 @@
 // The round table: a room in pixels, and below it every card that lies on the table.
-import {remarks,say,tr} from './i18n.js'
+import {language,remarks,say,tr} from './i18n.js'
 import {portrait,Scene} from './scene.js'
 
-export function roundTable({$,el,button,option,sheet,closeSheet,load,markdown,chip,ask,toast,copy,ago,clock,span,hand,online}) {
+export function roundTable({$,el,button,option,sheet,closeSheet,load,markdown,chip,ask,toast,copy,ago,clock,span,tray,preview,save,hand,online}) {
   const list=$('cards'),input=$('speech'),drafts={}
   let open=false,table=null,cards=[],to='',sending=false,dir=''
+  const pins=tray($('pins'),()=>controls())
   const name=who=>who==='you'?say`你`:table?.seats.find(s=>s.id===who)?.name||who
   const agents=()=>table.seats.filter(s=>s.id)
   const show=id=>{
@@ -34,12 +35,12 @@ export function roundTable({$,el,button,option,sheet,closeSheet,load,markdown,ch
     const box=el('article','note '+c.who+(c.kind==='sum'?' sum':'')+(c.failed?' failed':'')),top=el('header')
     box.dataset.card=c.id
     top.append(portrait(c.who),el('b','',c.kind==='sum'?say`${name(c.who)} 的会议总结`:c.to?say`你问 ${name(c.to)}`:name(c.who)),el('small','',clock(c.time)))
-    box.append(top,c.failed?el('p','',say`没能发言：${tr(c.text)}`):markdown(remarks(c.text),chip))
+    box.append(top,c.failed?el('p','',say`没能发言：${tr(c.text)}`):markdown(remarks(c.text),chip),...(c.files||[]).map(chip))
     if (c.who!=='you' && !c.failed) {
       const foot=el('div','foot')
       foot.append(button(say`复制`,'',()=>copy(c.text)))
       if (c.model||c.effort) foot.append(el('small','',setup(c)))
-      if (c.kind==='sum') foot.append(...agents().map(a=>button(say`交给 ${a.name} 去做`,'',()=>hand(a.id,say`请按圆桌会议的结论执行：`+'\n\n'+c.text))))
+      if (c.kind==='sum') foot.append(button(say`保存记录`,'',keep),...agents().map(a=>button(say`交给 ${a.name} 去做`,'',()=>hand(a.id,say`请按圆桌会议的结论执行：`+'\n\n'+c.text))))
       box.append(foot)
     }
     return box
@@ -80,19 +81,21 @@ export function roundTable({$,el,button,option,sheet,closeSheet,load,markdown,ch
     if (!open) return
     const ready=online() && !!table,job=table?.job
     input.placeholder=!ready?say`等待电脑连接…`:job?say`随时可以插话，下一位会看到…`:to?say`只问 ${name(to)}…`:cards.length?say`说说你的看法…`:say`今天讨论什么？`
-    $('speak').disabled=!ready || sending || !input.value.trim()
-    $('again').hidden=$('sum').hidden=!!job || !cards.length
+    $('speak').disabled=!ready || sending || !pins.ready || !input.value.trim() && !pins.list.length
+    $('again').hidden=$('more').hidden=$('sum').hidden=!!job || !cards.length
     $('halt').hidden=!job
-    for (const id of ['again','sum','halt','meetings','tune']) $(id).disabled=!ready
+    $('halt').textContent=table?.run?say`停止讨论（第 ${table.run.at} 轮，共 ${table.run.total} 轮）`:say`停止讨论`
+    for (const id of ['again','more','sum','halt','meetings','tune','pin']) $(id).disabled=!ready
     input.style.height='auto'
     input.style.height=input.scrollHeight+'px'
   }
   input.oninput=controls
   $('speak').onclick=async()=>{
-    const text=input.value
+    const text=input.value,files=pins.ids
     sending=true
     controls()
-    if (await ask('table-say',{text,to})) {
+    if (await ask('table-say',{text:text.trim()?text:say`请看我放到桌面上的文件。`,to,files})) {
+      pins.release(files)
       if (input.value===text) input.value=''
       list.scrollTop=list.scrollHeight
     }
@@ -101,12 +104,23 @@ export function roundTable({$,el,button,option,sheet,closeSheet,load,markdown,ch
   }
   const end=()=>{list.scrollTop=list.scrollHeight}
   $('again').onclick=()=>{end();ask('table-again')}
+  // More rounds than one cost more than a tap may cost by accident, so the number is chosen each time.
+  $('more').onclick=()=>sheet(say`连续讨论几轮？`,el('p','',say`大家自动接着回应，到数就停。每一轮会用掉每位 Agent 一次对话的额度。你可以随时插话或停止；有人没能发言时会提前停下。`),
+    ...[2,3].map(n=>option(say`连续 ${n} 轮`,'',false,()=>{closeSheet();end();ask('table-again',{rounds:n})})))
+  $('pin').onclick=pins.pick
   $('halt').onclick=()=>ask('table-stop')
   $('sum').onclick=()=>sheet(say`请谁来总结？`,el('p','',say`总结会写明结论、共识、分歧和下一步，并放到桌面上。`),
     ...agents().map(s=>option(s.name,'',false,()=>{closeSheet();end();ask('table-sum',{by:s.id})})))
+  const keep=()=>load(say`保存会议记录`,say`正在整理…`,'table-export',{language:language()},r=>[
+    el('p','',say`Markdown 文件，包含这次会议的全部发言。`),el('p','path',r.name),
+    ...(save?[button(say`保存到手机`,'primary',()=>{closeSheet();save(r.path)})]:[]),
+    button(say`存到项目文件夹`,'quiet',async()=>{
+      const kept=await ask('table-export',{place:'project',language:language()})
+      if (kept) {closeSheet();toast(say`已存到项目：${kept.name}`)}
+    }),button(say`查看`,'quiet',()=>preview(r.path))])
   const fresh=async()=>{closeSheet();await ask('table-new')}
   $('meetings').onclick=()=>load(say`会议`,say`正在读取…`,'table-list',{},all=>[
-    button(say`开新会议`,'primary',fresh),
+    button(say`开新会议`,'primary',fresh),...(cards.length?[button(say`保存这次会议的记录`,'quiet',keep)]:[]),
     ...all.map(m=>option(m.title,say`${m.cards} 张卡片 · ${ago(m.time)}`,m.here,()=>{closeSheet();if (!m.here) ask('table-open',{meeting:m.id})})),
     el('p','',say`每个项目保留最近 10 次会议。`)])
   const setup=s=>[s.model||say`默认模型`,s.effort?say`思考强度 ${tr(s.effort)}`:''].filter(Boolean).join(' · ')
@@ -175,7 +189,7 @@ export function roundTable({$,el,button,option,sheet,closeSheet,load,markdown,ch
       if (!open || !table) return controls()
       people()
       drawCards()
-      controls()
+      pins.draw()
     },
     controls,
     tick() {if (open && table?.job) drawLive()}

@@ -482,6 +482,9 @@ export class Hub {
     this.onchange()
   }
 
+  // How much is still running or waiting, conversations and round tables together.
+  active() {return [...this.lanes.values()].reduce((n,l)=>n+!!l.busy+l.queue.length,0)+(this.table?.jobs()||0)}
+
   // ---- commands ----
   async halt(lane) {
     const dropped=lane.queue.length

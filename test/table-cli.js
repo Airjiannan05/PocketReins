@@ -76,8 +76,18 @@ try {
   assert.match(room().meeting.cards.at(-1).text,/REDLANTERN/,'reads the card of the other agent')
   assert.equal(room().meeting.seats.antigravity.session,talk)
   assert.equal(room().meeting.cards.at(-1).model,model)
+  // An attachment, and two rounds that follow each other without a tap.
+  const box=join(root,'inbox','x1')
+  mkdirSync(box,{recursive:true})
+  writeFileSync(join(box,'result.txt'),'accuracy = 73.29\n')
+  await round('attachment',()=>table.say(project,'附件里的 accuracy 是多少？只回答数字。','antigravity',()=>[{path:join(box,'result.txt'),size:17,image:false}]))
+  assert.match(room().meeting.cards.at(-1).text,/73\.29/,'reads the attached file')
+  const past=room().meeting.round
+  await round('two rounds',()=>table.again(project,2))
+  assert.equal(room().meeting.round,past+2)
+  assert.equal(room().meeting.cards.filter(c=>c.round>past && !c.failed).length,4)
   await round('minutes',()=>table.sum(project,'codex'))
-  assert.ok(asked.at(-1).includes(JSON.stringify(agy).slice(1,60)) || asked.some(a=>a.includes(JSON.stringify(JSON.stringify(agy)).slice(3,40))),'Codex got the other card')
+  assert.ok(asked.some(a=>a.includes(JSON.stringify(agy).slice(1,60))),'Codex got the other card')
   assert.deepEqual(readdirSync(project),['store.js'],'nothing was written')
   console.log('\nrequests declined:',requests.join(', ')||'none','\nPASS')
 } catch(e) {

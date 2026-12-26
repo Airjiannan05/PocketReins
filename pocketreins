@@ -13,6 +13,7 @@ MAIN="$HERE/bridge/wechat/main.js"
 case "${1:-}" in
   app) shift; exec node "$MAIN" --app "$@" ;;
   wechat) shift; exec node "$MAIN" "$@" ;;
+  service) shift; exec node "$HERE/bridge/service.js" "$@" ;;
   ''|help|-h|--help) exec node "$MAIN" --help ;;
-  *) echo '用法: ./pocketreins app 或 ./pocketreins wechat。查看全部参数: ./pocketreins --help' >&2; exit 1 ;;
+  *) echo '用法: ./pocketreins app、./pocketreins service 或 ./pocketreins wechat。查看全部参数: ./pocketreins --help' >&2; exit 1 ;;
 esac

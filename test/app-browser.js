@@ -57,7 +57,7 @@ const english=async(where,...known)=>{
 }
 try {
   await page.addInitScript(()=>{window.ConnectNative={read:()=>localStorage.getItem('key')||'',save:k=>{localStorage.setItem('key',k);return true},
-    clear:()=>{localStorage.removeItem('key');return true},language:()=>localStorage.getItem('language')||'zh',setLanguage:l=>localStorage.setItem('language',l),notificationsEnabled:()=>true,notifyDone:()=>{window.notified=(window.notified||0)+1},
+    clear:()=>{localStorage.removeItem('key');return true},language:()=>localStorage.getItem('language')||'zh',setLanguage:l=>localStorage.setItem('language',l),notificationsEnabled:()=>true,notify:k=>{(window.told||=[]).push(k)},
     createFile:()=>{window.raw='';setTimeout(()=>window.fileReady(true),50);return true},writeFile:d=>{window.raw+=atob(d);return true},
     closeFile:ok=>{if (ok) window.written=btoa(window.raw);return true},
     version:()=>'{"code":6,"name":"2.2.0"}',canInstall:()=>!!window.allowed,allowInstall:()=>{window.allowed=true},beginUpdate:()=>{window.raw='';return true},
@@ -271,6 +271,40 @@ $$\unknowncommand{x}+1$$
   await page.click('#content .quiet:has-text("提到")')
   assert.match(await page.inputValue('#message'),/paper\/plot\.png $/)
   await page.fill('#message','')
+  // What changed, word by word in a paper and line by line in code.
+  const git=(...a)=>execFileSync('git',['-c','user.name=t','-c','user.email=t@example.com','-c','commit.gpgsign=false',...a],{cwd:f.projects[0],stdio:'ignore'})
+  await tool('代码改动')
+  assert.match(await page.waitForSelector('#content p:has-text("git init")').then(n=>n.textContent()),/没有用 git/)
+  await back()
+  mkdirSync(f.projects[0]+'/src')
+  writeFileSync(f.projects[0]+'/main.tex','We show that the method gives a small gain on all tasks.\n我们的方法在所有任务上都有提升。\n')
+  writeFileSync(f.projects[0]+'/src/plot.py','import json\n\ndef load(path):\n    return json.load(open(path))\n')
+  git('init','-q','-b','main');git('add','.');git('commit','-qm','初稿')
+  writeFileSync(f.projects[0]+'/main.tex','We find that the method gives a clear gain on all tasks.\n我们的方法在多数任务上都有明显提升。\n')
+  writeFileSync(f.projects[0]+'/src/plot.py','import json\n\ndef load(path):\n    with open(path) as f:\n        return json.load(f)\n')
+  writeFileSync(f.projects[0]+'/notes.md','- 核对图 4 <img src=x onerror=alert(1)>\n')
+  await tool('代码改动')
+  await page.waitForSelector('.changed')
+  assert.deepEqual(await page.locator('.changed').allTextContents(),['main.tex已修改+2 −2','notes.md新文件+1 −0','plot.py已修改 · src+2 −1'])
+  await snap('changes')
+  await page.click('.changed:has-text("main.tex")')
+  await page.waitForSelector('.diff')
+  assert.deepEqual(await page.locator('.diff ins').allTextContents(),['find','clear','多数','明显'])
+  await snap('diff-words')
+  await page.click('#content .plain')
+  await page.click('.changed:has-text("plot.py")')
+  await page.waitForSelector('.diff div.add')
+  assert.equal(await page.locator('.diff div.del').textContent(),'    return json.load(open(path))')
+  await snap('diff-lines')
+  await page.click('#content .plain')
+  await page.click('.changed:has-text("notes.md")')
+  await page.waitForSelector('.diff div.add')
+  assert.equal(await page.locator('.diff img').count(),0,'shown as text')
+  await page.click('#content .plain')
+  await page.click('#content .option:has-text("初稿")')
+  await page.waitForFunction(()=>/返回还没提交的改动/.test(document.querySelector('#content').textContent))
+  assert.equal(await page.locator('.changed').count(),3)
+  await back()
   await tool('思考强度')
   await page.click('#content .option:has-text("high")')
   await page.waitForFunction(()=>/生效/.test(document.querySelector('#toast').textContent))
@@ -305,6 +339,24 @@ $$\unknowncommand{x}+1$$
   await page.click('#live button')
   await page.waitForFunction(()=>/已停止/.test(document.querySelector('#feed').textContent))
 
+  // In the background: what happened, in this conversation and in others, each time once.
+  await page.evaluate(()=>{window.told=[];Object.defineProperty(document,'hidden',{get:()=>window.away,configurable:true});window.away=true})
+  await page.fill('#message','后台任务')
+  await page.click('#send')
+  await page.waitForSelector('#live')
+  const own=f.sessions.findLast(x=>x.sent.includes('后台任务')),far=f.hub.lane(f.projects[1],'antigravity')
+  own.emit({type:'request',id:7,tool:'运行命令',detail:'x',answer(){}})
+  await page.waitForFunction(()=>String(window.told)==='ask')
+  own.emit({type:'withdraw',id:7})
+  own.emit({type:'done',ok:true,text:'好'})
+  await page.waitForFunction(()=>String(window.told)==='ask,done')
+  f.hub.run(far,{id:'z',text:'远处的任务',from:'app'})
+  await page.waitForFunction(()=>document.querySelector('#tasks').textContent.includes('website'))
+  far.session.emit({type:'done',ok:true,text:'好'})
+  await page.waitForFunction(()=>String(window.told)==='ask,done,done')
+  await page.evaluate(()=>{window.away=false})
+  far.unseen=false
+
   // Pictures and files with a message.
   await page.setInputFiles('#pickImage',{name:'截图.png',mimeType:'image/png',buffer:f.png})
   await page.setInputFiles('#pickFile',[{name:'refs.bib',mimeType:'text/plain',buffer:Buffer.from('@article{x}')},{name:'extra.txt',mimeType:'text/plain',buffer:Buffer.from('no')}])
@@ -314,10 +366,10 @@ $$\unknowncommand{x}+1$$
   await page.fill('#message','')
   await page.click('#send')
   await page.waitForFunction(()=>!document.querySelector('#files div'))
-  const got=f.sessions.at(-1).got
+  const here=f.sessions.findLast(x=>x.got?.length),{got}=here
   assert.deepEqual(got.map(x=>x.path.split('/').pop()),['截图.png','refs.bib'])
   assert.deepEqual(readFileSync(got[0].path),f.png)
-  f.sessions.at(-1).emit({type:'done',ok:true,text:'收到'})
+  here.emit({type:'done',ok:true,text:'收到'})
   await page.waitForFunction(()=>/收到/.test(document.querySelector('#feed').textContent))
 
   // The program on the computer restarts.

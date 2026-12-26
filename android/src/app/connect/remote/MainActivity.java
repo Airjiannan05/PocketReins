@@ -152,8 +152,12 @@ public final class MainActivity extends Activity {
     }
     /** Also renames the channel when the language changes. */
     static void prepareNotices(Context context) {
-        context.getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(
-            "status",say(context,"任务状态","Task status"),NotificationManager.IMPORTANCE_DEFAULT));
+        NotificationManager all=context.getSystemService(NotificationManager.class);
+        all.createNotificationChannel(new NotificationChannel("status",say(context,"任务状态","Task status"),NotificationManager.IMPORTANCE_DEFAULT));
+        all.createNotificationChannel(new NotificationChannel("ask",say(context,"需要你确认","Needs your approval"),NotificationManager.IMPORTANCE_HIGH));
+        NotificationChannel link=new NotificationChannel("link",say(context,"后台连接","Background connection"),NotificationManager.IMPORTANCE_LOW);
+        link.setShowBadge(false);
+        all.createNotificationChannel(link);
     }
     static void installResult(String text) {
         MainActivity a=current.get();
@@ -169,6 +173,7 @@ public final class MainActivity extends Activity {
             } else pendingCamera.deny();
             pendingCamera=null;
         }
+        if (id==2 && notices.areNotificationsEnabled()) web.evaluateJavascript("window.noticesAllowed && window.noticesAllowed()",null);
     }
 
     @Override protected void onActivityResult(int id,int result,Intent data) {
@@ -247,17 +252,17 @@ public final class MainActivity extends Activity {
             if (!"zh".equals(to) && !"en".equals(to)) return;
             prefs.edit().putString("language",to).apply();
             prepareNotices(MainActivity.this);
+            runOnUiThread(()->LinkService.refresh(MainActivity.this));
         }
         @JavascriptInterface public boolean clear() {
             try {
                 KeyStore store=KeyStore.getInstance("AndroidKeyStore");
                 store.load(null);
                 store.deleteEntry(ALIAS);
+                runOnUiThread(()->LinkService.end(MainActivity.this));
                 notices.cancelAll();
-                String chosen=prefs.getString("language",null);
-                SharedPreferences.Editor edit=prefs.edit().clear();
-                if (chosen!=null) edit.putString("language",chosen);
-                return edit.commit();
+                // Only the pairing goes. The language and other choices stay.
+                return prefs.edit().remove("iv").remove("blob").commit();
             } catch (Exception e) {return false;}
         }
         // Saving: the user picks the place, then the page hands over the content piece by piece.
@@ -356,13 +361,31 @@ public final class MainActivity extends Activity {
                     .putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()));
             });
         }
-        @JavascriptInterface public void notifyDone() {
+        // The connection in the background: the user's choice, and what the page reports about it.
+        @JavascriptInterface public boolean keeps() {return prefs.getBoolean("keep",true);}
+        @JavascriptInterface public void setKeeps(boolean on) {
+            prefs.edit().putBoolean("keep",on).apply();
+            if (!on) runOnUiThread(()->LinkService.end(MainActivity.this));
+        }
+        @JavascriptInterface public void linked(boolean online) {
+            if (keeps() && notificationsEnabled()) runOnUiThread(()->LinkService.keep(MainActivity.this,!online));
+        }
+        @JavascriptInterface public void openBattery() {
+            runOnUiThread(()->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()))));
+        }
+        /** Back in the app, its news are no longer news. */
+        @JavascriptInterface public void seen() {for (int id : new int[]{1,3,4}) notices.cancel(id);}
+        /** What happened, without any content: "ask", "round" or "done". */
+        @JavascriptInterface public void notify(String kind) {
             if (!notificationsEnabled()) return;
+            boolean ask="ask".equals(kind),round="round".equals(kind);
             Intent open = new Intent(MainActivity.this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP);
             PendingIntent action=PendingIntent.getActivity(MainActivity.this,0,open,PendingIntent.FLAG_IMMUTABLE);
-            notices.notify(1,new Notification.Builder(MainActivity.this,"status")
+            notices.notify(ask ? 3 : round ? 4 : 1,new Notification.Builder(MainActivity.this,ask ? "ask" : "status")
                 .setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle("PocketReins")
-                .setContentText(say(MainActivity.this,"任务状态已更新，打开查看","A task has news. Open to see it")).setAutoCancel(true)
+                .setContentText(ask ? say(MainActivity.this,"有一项操作需要你确认","A task needs your approval") :
+                    round ? say(MainActivity.this,"圆桌会议讨论完了，打开查看","The round table is done. Open to see it") :
+                    say(MainActivity.this,"任务已结束，打开查看","A task has ended. Open to see it")).setAutoCancel(true)
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(action).build());
         }
     }
@@ -373,6 +396,8 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onDestroy() {
         finishFile(false);
+        // The connection lives in this page and ends with it.
+        LinkService.end(this);
         web.removeJavascriptInterface("ConnectNative");
         web.destroy();
         super.onDestroy();

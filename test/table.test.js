@@ -2,16 +2,16 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {Hub} from '../bridge/wechat/hub.js'
 import {Desk} from '../bridge/app/desk.js'
-import {mkdtempSync,realpathSync,rmSync} from 'node:fs'
+import {existsSync,mkdtempSync,readdirSync,readFileSync,realpathSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {dirname,join} from 'node:path'
 
 const tick=()=>new Promise(r=>setTimeout(r,5))
 function setup(state={}) {
   const root=realpathSync(mkdtempSync(join(tmpdir(),'connect-table-'))),made=[],said=[]
   const hub=new Hub({api:{async send(_,__,item) {said.push(item.text_item.text)},async typing() {}},state:Object.assign(state,{projects:[root],owner:'me',welcomed:true}),save() {},
     bins:{codex:'x',antigravity:'y'},inbox:join(root,'inbox'),create(agent,o) {
-      const s={agent,...o,prompts:[],send(text) {this.prompts.push(text);this.emit({type:'session',session:o.session||agent+'-'+made.length})},
+      const s={agent,...o,prompts:[],send(text,files) {this.prompts.push(text);this.files=files;this.emit({type:'session',session:o.session||agent+'-'+made.length})},
         async models() {return ['fast','deep']},async efforts() {return this.model==='fast'?[]:[{id:'low',name:'低'},{id:'high',name:'高'}]},
         async interrupt() {this.emit({type:'done',interrupted:true})},close() {this.closed=true},
         answer(text) {this.emit({type:'done',ok:true,text});return tick()}}
@@ -177,5 +177,104 @@ test('each seat has its own model and thinking, apart from the normal conversati
   assert.deepEqual([t.of('codex').model,t.of('codex').effort],['newer','low'])
   await t.of('codex').answer('丁')
   for (const bad of [{agent:'codex',name:'model',value:'a b;c'},{agent:'codex',name:'mode',value:'yolo'},{agent:'codex',name:'effort'},{agent:'constructor',name:'model',value:'x'}]) await assert.rejects(t.call('table-set',bad))
+  await t.close()
+})
+
+test('several rounds in a row end by themselves, with remarks in between',async()=>{
+  const t=setup(),next=async text=>{
+    const seat=t.table().seats.find(s=>s.busy)
+    await t.of(seat.id).answer(text)
+    return seat.id
+  }
+  await t.call('table-say',{text:'问题'})
+  await t.of('codex').answer('甲')
+  await t.of('antigravity').answer('乙')
+  for (const rounds of [0,4,1.5,'2',null]) await assert.rejects(t.call('table-again',{rounds}),/轮数无效/)
+  t.said.length=0
+  await t.call('table-again',{rounds:3})
+  assert.deepEqual(t.table().run,{at:1,total:3})
+  await next('1a');await next('1b')
+  assert.deepEqual(t.table().run,{at:2,total:3})
+  await next('2a')
+  // Heard by the next round, without adding one.
+  await t.call('table-say',{text:'请考虑成本'})
+  await next('2b')
+  assert.deepEqual(t.table().run,{at:3,total:3})
+  assert.ok(t.made.some(s=>/请考虑成本/.test(s.prompts.at(-1))))
+  // A question to one agent comes in between.
+  await t.call('table-say',{text:'你确定吗？',to:'codex'})
+  await next('3a')
+  assert.deepEqual(t.said,[],'one reminder at the very end')
+  await next('3b')
+  assert.equal(await next('确定'),'codex')
+  await tick()
+  assert.equal(t.table().job,null)
+  assert.equal(t.table().run,null)
+  assert.equal(t.said.length,1)
+  assert.equal(t.table().cards.filter(c=>c.who!=='you').length,9)
+  await t.close()
+})
+test('rounds in a row end early after a failure or when the user stops',async()=>{
+  const t=setup()
+  await t.call('table-say',{text:'问题'})
+  await t.of('codex').answer('甲')
+  await t.of('antigravity').answer('乙')
+  await t.call('table-again',{rounds:3})
+  let seat=t.table().seats.find(s=>s.busy).id
+  t.of(seat).emit({type:'done',ok:false,text:'额度已用完'})
+  await tick()
+  await t.of(t.table().seats.find(s=>s.busy).id).answer('我继续')
+  assert.equal(t.table().job,null,'no further round is paid for')
+  await t.call('table-again',{rounds:3})
+  await t.call('table-stop')
+  await tick()
+  assert.equal(t.table().job,null)
+  assert.ok(t.table().seats.every(s=>!s.busy))
+  await t.close()
+})
+test('attached files reach every agent once and stay with the card',async()=>{
+  const t=setup(),file=n=>n.repeat(22),put=(id,name,data)=>t.call('put',{file:id,name,size:data.length,offset:0,data:Buffer.from(data).toString('base64url')})
+  const png=Buffer.from('iVBORw0KGgoAAAA','base64')
+  await put(file('a'),'图.png',png)
+  await put(file('b'),'论文.pdf','%PDF')
+  await assert.rejects(t.call('table-say',{text:'',to:'claude',files:[file('a')]}),/空着/)
+  await t.call('table-say',{text:'',files:[file('a'),file('b')]})
+  assert.equal(t.table().cards[0].text,'请看我放到桌面上的文件。')
+  assert.deepEqual(t.table().cards[0].files.map(p=>p.split('/').pop()),['图.png','论文.pdf'],'kept after the refused attempt')
+  for (const a of ['codex','antigravity']) {
+    assert.deepEqual(t.of(a).files.map(f=>[f.path.split('/').pop(),f.image]),[['图.png',true],['论文.pdf',false]])
+    assert.match(t.of(a).prompts[0],/attached: 图\.png, 论文\.pdf/)
+    await t.of(a).answer('看过了')
+  }
+  await t.call('table-again')
+  await t.of(t.table().seats.find(s=>s.busy).id).answer('好')
+  assert.deepEqual(t.of(t.table().seats.find(s=>s.busy).id).files,[],'not sent twice')
+  await t.call('table-stop')
+  // Cleaned up meanwhile: a new conversation goes on without it.
+  rmSync(dirname(t.table().cards[0].files[0]),{recursive:true})
+  await t.call('table-set',{agent:'codex',name:'model',value:'fast'})
+  t.hub.table.room(t.root).meeting.seats.codex={seen:0}
+  await t.call('table-say',{text:'再看',to:'codex'})
+  assert.deepEqual(t.of('codex').files.map(f=>f.path.split('/').pop()),['论文.pdf'])
+  await t.close()
+})
+test('a meeting is saved as Markdown and never replaces a file',async()=>{
+  const t=setup()
+  await assert.rejects(t.call('table-export'),/没有可以保存/)
+  await t.call('table-set',{agent:'codex',name:'effort',value:'high'})
+  await t.call('table-say',{text:'用 a/b 还是 ../c？\n第二行',to:'codex'})
+  await t.of('codex').answer('**用 b**')
+  await t.call('table-sum',{by:'antigravity'})
+  await t.of('antigravity').answer('结论')
+  const r=await t.call('table-export',{language:'zh'}),text=readFileSync(r.path,'utf8')
+  assert.ok(r.path.startsWith(t.hub.inbox))
+  assert.match(r.name,/^圆桌会议-\d{4}-\d\d-\d\d-用-a-b-还是-c-第二行\.md$/)
+  assert.match(text,/^# 圆桌会议：用 a\/b[\s\S]*## 第 1 轮[\s\S]*### 用户 → Codex[\s\S]*### Codex\n\n\*[^\n]*思考强度 高\*\n\n\*\*用 b\*\*[\s\S]*### Antigravity · 会议总结[\s\S]*结论\n$/)
+  assert.equal(readdirSync(t.root).filter(n=>n.endsWith('.md')).length,0,'the project is left alone')
+  const [a,b]=[await t.call('table-export',{place:'project',language:'en'}),await t.call('table-export',{place:'project',language:'en'})]
+  assert.equal(dirname(a.path),t.root)
+  assert.match(b.name,/-2\.md$/)
+  assert.ok(existsSync(a.path) && existsSync(b.path))
+  assert.doesNotMatch(readFileSync(a.path,'utf8').replace(/用 a\/b.*|第二行|用 b|结论/g,''),/[\u4e00-\u9fff：]/)
   await t.close()
 })

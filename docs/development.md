@@ -8,6 +8,7 @@ npm test                # 单元测试
 npm run test:app        # App 界面联调，需要 Chrome 和 OpenSSL
 npm run test:cli        # 真实 Codex 命令行，对接本地模拟模型
 npm run test:table      # 真实 Codex 和 Antigravity 开一次圆桌会议，后者使用已登录的账号和额度
+npm run test:service    # 后台服务，用真实的 systemd，名称、端口和数据都是临时的
 npm run phone           # 打开虚拟手机，安装并启动 dist/ 里最新的 App
 npm run test:phone      # 在虚拟手机上测试 App，可在后面加 -- 旧版.apk 测试更新
 npm run test:cli:live   # 真实 Antigravity，使用已登录的账号和额度
@@ -37,6 +38,7 @@ $S/cmdline-tools/latest/bin/sdkmanager --sdk_root=$S platform-tools emulator 'sy
 
 - 装在别处时设置 `POCKETREINS_SDK`。虚拟手机的数据也在这个目录里，不需要时整个删除即可。
 - `npm run test:phone` 每次从干净的虚拟手机开始，结束后不留下任何改动，也不接触真手机的配对。它使用测试证书，不经过 Tailscale。
+- 后台通知会测三种情况：刚进入后台、75 秒后（安卓通常在一分钟左右冻结 App），以及模拟的深度休眠。
 - 真实摄像头扫码、厂商的省电限制和移动网络，仍要用真手机确认。
 
 ## 其他说明

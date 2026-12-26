@@ -58,10 +58,11 @@ test('English covers the app, the connection, the page and what the computer rep
   const both=['语言 / Language','执行失败',' 天',' 小时','✅ 已在 App 中处理。',' 亿',' 万','{1} 月 {2} 日','中文']
   const all={page,app:texts(read('app/app.js')),table:texts(read('app/table.js')),scene:texts(read('app/scene.js')),
     host:texts(read('bridge/app/table.js')).filter(x=>!/^圆桌会议( · |出错)|^\[|^💬|^的总结写好了$|^这一轮讨论完了$|^读取选项$/.test(x)),link:texts(read('app/link.js')),protocol:texts(read('ui/protocol.js')),
-    desk:texts(read('bridge/app/desk.js')),
+    desk:texts(read('bridge/app/desk.js')),changes:texts(read('bridge/app/changes.js')),
     // What sessions tell the agent, and the lines from which a stored message is read back, never reach the screen.
     sessions:texts(read('bridge/wechat/sessions.js').replace(/\nfunction asked[\s\S]*?\n}\nfunction withFiles[\s\S]*?\n}/,'')),
-    java:texts(read('android/src/app/connect/remote/InstallReceiver.java')+read('android/src/app/connect/remote/MainActivity.java')).filter(x=>!/^(任务状态已更新，打开查看|PocketReins 已更新|点此打开)$/.test(x))
+    // `say` in Java comes with its English.
+    java:texts(['InstallReceiver','MainActivity','LinkService'].map(n=>read(`android/src/app/connect/remote/${n}.java`)).join('').replace(/say\([\w.]+,\s*"[^"]*",\s*"[^"\u4e00-\u9fff]+"\)/g,'x'))
       // Java joins the reason to the end.
       .map(x=>x.replace(/: $/,': X'))}
   assert.ok(all.app.length>150 && all.desk.length>25 && all.sessions.length>30 && all.java.length>8)

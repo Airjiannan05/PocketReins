@@ -1,11 +1,13 @@
 // A round table per project: the user and the agents discuss, and everything said lies on the table for all.
 // The agents never talk to each other directly. This host hands each one the cards it has not read yet.
 import {randomBytes} from 'node:crypto'
-import {basename} from 'node:path'
+import {existsSync,mkdirSync,writeFileSync} from 'node:fs'
+import {basename,join} from 'node:path'
 import {names} from '../wechat/hub.js'
 import {effort} from '../wechat/sessions.js'
+import {minutes} from './minutes.js'
 
-export const seatCount=3
+export const seatCount=3,roundLimit=3
 const cardLimit=80,meetingLimit=10,turnLimit=10*60_000,idleClose=15*60_000
 const cut=(text,n)=>text.length>n?text.slice(0,n)+`\n…（已截断，全文共 ${text.length} 字）`:text
 const line=(text,n)=>{
@@ -70,10 +72,12 @@ export class Table {
   }
 
   // ---- what the user does ----
-  say(dir,text,to) {
+  // `take` hands over the uploaded files. It is called only once the card is sure to be accepted.
+  say(dir,text,to,take=()=>[]) {
     const room=this.room(dir)
     if (to && !room.seats[to]) throw Error('这个座位还空着')
     if (room.meeting?.cards.length>=cardLimit) throw Error('桌面放满了，请先总结，再开新会议')
+    const files=take(),card={who:'you',text,...(to?{to}:{}),...(files.length?{files}:{})}
     if (!room.meeting) {
       room.meeting={id:id(),title:line(text,60),started:Date.now(),round:1,cards:[],seats:{}}
       room.meetings.push(room.meeting)
@@ -82,22 +86,24 @@ export class Table {
     // During a round the card is read by whoever speaks next. A further round answers it.
     if (room.job) {
       room.job.more={to}
-      return this.put(room,{who:'you',text,...(to?{to}:{})})
+      return this.put(room,card)
     }
     if (room.meeting.cards.length) room.meeting.round++
-    this.put(room,{who:'you',text,...(to?{to}:{})})
+    this.put(room,card)
     this.start(room,{kind:'round',to})
   }
   free(room) {
     if (!room.meeting?.cards.length) throw Error('桌面还是空的，请先提出要讨论的问题')
     if (room.job) throw Error('这一轮还没有结束，请稍候或先停止')
   }
-  again(dir) {
+  // Several rounds in a row, only as many as the user asked for.
+  again(dir,rounds=1) {
+    if (!Number.isInteger(rounds) || rounds<1 || rounds>roundLimit) throw Error('轮数无效')
     const room=this.room(dir)
     this.free(room)
     if (room.meeting.cards.length>=cardLimit) throw Error('桌面放满了，请先总结，再开新会议')
     room.meeting.round++
-    this.start(room,{kind:'round'})
+    this.start(room,{kind:'round',at:1,total:rounds})
   }
   sum(dir,by) {
     const room=this.room(dir)
@@ -179,11 +185,12 @@ export class Table {
       if (this.closed) return
       room.job=null
       // The user spoke meanwhile: those who had their turn before get to answer.
-      const {more}=job
-      if (more && !job.stopped) {
+      const {more,at=1,total=1}=job,left=at<total && !job.failed && room.meeting.cards.length<cardLimit
+      if ((more || left) && !job.stopped) {
         room.meeting.round++
         this.changed(room)
-        return this.start(room,{kind:'round',to:more.to})
+        // A question to one agent comes in between, anything else is answered by the next round that was planned anyway.
+        return this.start(room,{kind:'round',to:more?.to,...(left?{at:more?.to?at:at+1,total}:{})})
       }
       room.idle=setTimeout(()=>this.rest(room),idleClose).unref()
       this.changed(room)
@@ -206,18 +213,20 @@ export class Table {
   prompt(room,seat,task) {
     const m=room.meeting,own=m.seats[seat.agent] ||= {seen:0}
     const said=m.cards.slice(own.seen).filter(c=>c.who!==seat.agent && !c.failed)
-    const cards=[]
+    const cards=[],files=[]
     let space=60_000
     for (const c of said.reverse()) {
-      const text=`[${c.who==='you'?'User':names[c.who]}${c.to?' to '+names[c.to]:''}]\n${cut(c.text,8000)}`
+      const text=`[${c.who==='you'?'User':names[c.who]}${c.to?' to '+names[c.to]:''}]\n${cut(c.text,8000)}`+
+        (c.files?`\n(attached: ${c.files.map(f=>basename(f.path)).join(', ')})`:'')
       space-=text.length
       if (space<0) break
       cards.unshift(text)
+      files.unshift(...(c.files||[]).filter(f=>existsSync(f.path)))
     }
     const others=Object.keys(room.seats).filter(a=>a!==seat.agent).map(a=>names[a])
     // The first line names the conversation in the lists of the agents' own programs.
-    return [own.session?'':`圆桌会议 · ${m.title}\n\n${rules(names[seat.agent],others)}`,
-      cards.length?`New on the table:\n\n${cards.join('\n\n')}`:'Nothing new is on the table.',tasks[task]].filter(Boolean).join('\n\n---\n\n')
+    return {files,text:[own.session?'':`圆桌会议 · ${m.title}\n\n${rules(names[seat.agent],others)}`,
+      cards.length?`New on the table:\n\n${cards.join('\n\n')}`:'Nothing new is on the table.',tasks[task]].filter(Boolean).join('\n\n---\n\n')}
   }
   async turn(room,seat,task) {
     const m=room.meeting,{hub}=this,read=m.cards.length,prompt=this.prompt(room,seat,task),own=m.seats[seat.agent]
@@ -227,15 +236,15 @@ export class Table {
     const late=new Promise(resolve=>{timer=setTimeout(()=>resolve({ok:false,text:'发言超过 10 分钟，已跳过'}),turnLimit).unref()})
     // The card says who wrote it with what.
     const used=this.shown(room,seat.agent)
-    const send=text=>Promise.race([late,new Promise(resolve=>{
+    const send=(text,files=[])=>Promise.race([late,new Promise(resolve=>{
       seat.done=resolve
       seat.refused=false
-      try {Promise.resolve(session.send(text)).catch(e=>resolve({ok:false,text:e.message}))}
+      try {Promise.resolve(session.send(text,files)).catch(e=>resolve({ok:false,text:e.message}))}
       catch(e) {resolve({ok:false,text:e.message})}
     })])
     let session
     try {session=this.session(room,seat)} catch(e) {session={send() {throw e}}}
-    let result=await send(prompt)
+    let result=await send(prompt.text,prompt.files)
     for (let i=0;i<2 && result.ok && !result.text?.trim() && seat.refused && !room.job?.stopped && !this.closed;i++) result=await send(nudge)
     clearTimeout(timer)
     Object.assign(seat,{busy:false,done:null,partial:'',step:'',detail:''})
@@ -247,6 +256,7 @@ export class Table {
     } else if (!result.interrupted) {
       // A conversation that cannot be resumed is replaced: the next turn starts with the whole table.
       this.drop(seat)
+      if (room.job) room.job.failed=true
       if (!seat.alive) m.seats[seat.agent]={seen:0}
       this.put(room,{who:seat.agent,failed:true,text:line(result.ok?'没有给出发言':result.text||'请在电脑上检查登录和会话。',600)})
     } else this.changed(room)
@@ -315,10 +325,28 @@ export class Table {
     return (m?.cards||[]).slice().reverse().map(c=>{
       const text=cut(c.text,space>0?12000:200)
       space-=text.length
-      return {...c,text}
+      return {...c,text,...(c.files?{files:c.files.map(f=>f.path)}:{})}
     }).reverse()
   }
+  // Goes to the folder of received files, or into the project after an explicit tap.
+  export(dir,place,language) {
+    const m=this.room(dir).meeting
+    if (!m?.cards.length) throw Error('桌面还是空的，没有可以保存的内容')
+    const {name,text}=minutes(m,dir,language)
+    let folder=dir
+    if (place!=='project') mkdirSync(folder=join(this.hub.inbox,id()),{mode:0o700})
+    // Never replaces a file that is already there.
+    for (let i=1;i<100;i++) {
+      const path=join(folder,name+(i>1?'-'+i:'')+'.md')
+      try {
+        writeFileSync(path,text,{flag:'wx',mode:0o600})
+        return {path,name:basename(path)}
+      } catch(e) {if (e.code!=='EEXIST') throw Error('会议记录保存失败，请检查文件夹权限和磁盘空间')}
+    }
+    throw Error('同名的会议记录太多，请先整理')
+  }
   busy(dir) {return !!this.rooms.get(dir)?.job}
+  jobs() {return [...this.rooms.values()].filter(r=>r.job).length}
   // `client.table` remembers which cards the phone already has.
   view(dir,client) {
     const room=this.room(dir),m=room.meeting,rev=`${dir}/${m?.id||''}/${room.feed}`
@@ -327,7 +355,7 @@ export class Table {
     const seats=Object.values(room.seats).map(s=>({id:s.agent,name:names[s.agent],...this.shown(room,s.agent),busy:!!s.busy,step:s.step||'',detail:s.detail||'',
       partial:s.partial||'',since:s.busy?s.since:null}))
     while (seats.length<seatCount) seats.push({id:null})
-    return {dir,rev,title:m?.title||'',round:m?.round||0,job:room.job?.kind||null,past:room.meetings.length,seats,
+    return {dir,rev,title:m?.title||'',round:m?.round||0,job:room.job?.kind||null,run:room.job?.total>1?{at:room.job.at,total:room.job.total}:null,past:room.meetings.length,seats,
       cards:fresh?this.cards(m):undefined}
   }
 }

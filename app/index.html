@@ -45,7 +45,7 @@
   <footer>
     <div id="queue"></div>
     <div id="composer">
-      <div id="files"></div>
+      <div id="files" class="tray"></div>
       <textarea id="message" rows="1" maxlength="20000" placeholder="等待电脑连接…" autocomplete="off"></textarea>
       <div class="bar">
         <button id="attach" class="round" aria-label="添加图片或文件" data-t><i data-i="plus"></i></button>
@@ -70,11 +70,13 @@
   <footer>
     <div class="acts">
       <button id="again" data-t>再来一轮</button>
+      <button id="more" data-t>连续讨论</button>
       <button id="sum" data-t>总结</button>
       <button id="halt" data-t hidden>停止讨论</button>
     </div>
     <div id="to" role="group" aria-label="问谁" data-t></div>
-    <div class="say"><textarea id="speech" rows="1" maxlength="8000" autocomplete="off"></textarea><button id="speak" aria-label="发送" data-t disabled><i data-i="up"></i></button></div>
+    <div id="pins" class="tray"></div>
+    <div class="say"><button id="pin" aria-label="添加图片或文件" data-t><i data-i="plus"></i></button><textarea id="speech" rows="1" maxlength="8000" autocomplete="off"></textarea><button id="speak" aria-label="发送" data-t disabled><i data-i="up"></i></button></div>
   </footer>
 </main>
 <div id="veil" hidden>

@@ -7,6 +7,8 @@ export class Link {
     this.gen=0
     this.calls=new Map()
     this.context=()=>({})
+    // True while the phone lets the page go on in the background.
+    this.kept=()=>false
   }
   stop() {
     this.gen++
@@ -46,22 +48,37 @@ export class Link {
       if (!paired) return this.failed(text||'配对失败。请确认手机上的 Tailscale 已连接，并在电脑上重新生成配对码')
       this.status(text||'正在重连')
       const mine=this.gen
-      this.wait=Math.min((Date.now()-opened>20000?0:this.wait||0)*2||1000,15000)
+      // In the background nobody waits for it, and every attempt costs battery.
+      this.wait=Math.min((Date.now()-opened>20000?0:this.wait||0)*2||1000,document.hidden?300000:15000)
       this.again=setTimeout(()=>{if (mine===this.gen) this.start(info)},this.wait)
     }
     const hello=()=>this.call('sync',{reload:true}).catch(()=>{})
     // Without an answer the socket is dead, however open it looks.
-    let heard=Date.now()
+    let heard=Date.now(),asked=0,slept=false
     this.beat=setInterval(()=>{
-      if (!alive() || document.hidden) return
+      if (!alive()) return
+      if (document.hidden) {
+        slept=true
+        // A sleeping phone delays this as it likes. So it is not the time that counts, but whether the last question was answered.
+        if (!paired || !this.kept() || Date.now()-asked<110000) return
+        if (asked>heard) return lost('')
+        asked=Date.now()
+        return void this.call('sync').catch(()=>{})
+      }
+      asked=0
+      // Just back in front: `wake` takes care of it.
+      if (slept) return void (slept=false)
       if (Date.now()-heard>(paired?32000:20000)) return lost(this.online?'':'电脑没有响应')
       if (this.online) this.call('sync').catch(()=>{})
     },12000)
     // Back in the foreground: a sleeping phone may have lost the connection without noticing.
     this.wake=()=>{
       if (!paired) return
-      if (this.socket?.readyState===1 && Date.now()-heard<20000) this.call('sync').catch(()=>{})
-      else this.start(info)
+      const last=heard,recent=Date.now()-last<20000
+      if (this.socket?.readyState!==1 || !recent && !this.kept()) return this.start(info)
+      this.call('sync').catch(()=>{})
+      // Kept in the background it is most likely fine, however long ago the last word was.
+      if (!recent) setTimeout(()=>{if (alive() && heard===last) this.start(info)},2500)
     }
     socket.onopen=async()=>{
       if (!claim) return hello()
