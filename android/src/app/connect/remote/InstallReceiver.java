@@ -10,10 +10,11 @@ public final class InstallReceiver extends BroadcastReceiver {
         if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())) {
             // The system closes the app to replace it and does not open it again.
             NotificationManager notices=context.getSystemService(NotificationManager.class);
-            notices.createNotificationChannel(new NotificationChannel("status","任务状态",NotificationManager.IMPORTANCE_DEFAULT));
+            MainActivity.prepareNotices(context);
             PendingIntent open=PendingIntent.getActivity(context,0,new Intent(context,MainActivity.class),PendingIntent.FLAG_IMMUTABLE);
             notices.notify(2,new Notification.Builder(context,"status").setSmallIcon(android.R.drawable.stat_sys_download_done)
-                .setContentTitle("PocketReins 已更新").setContentText("点此打开").setAutoCancel(true).setContentIntent(open).build());
+                .setContentTitle(MainActivity.say(context,"PocketReins 已更新","PocketReins is up to date"))
+                .setContentText(MainActivity.say(context,"点此打开","Tap to open")).setAutoCancel(true).setContentIntent(open).build());
             return;
         }
         int status=intent.getIntExtra(PackageInstaller.EXTRA_STATUS,PackageInstaller.STATUS_FAILURE);

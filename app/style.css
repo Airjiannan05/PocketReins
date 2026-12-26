@@ -28,6 +28,9 @@ ol{margin:8px 0;padding:16px 16px 16px 36px;background:var(--card);border:1px so
 li+li{margin-top:8px}
 #old{color:var(--bad);text-align:center}
 
+.langs{display:flex;justify-content:center;gap:6px}.langs button{min-height:36px;padding:0 14px;border-radius:18px;font-size:13px;color:var(--soft)}.langs .on{background:var(--tint);color:#4a39cf;font-weight:600}
+.row2 .langs{margin:-7px 0}
+
 #desk{height:100%;display:flex;flex-direction:column}
 #desk>header{display:flex;align-items:center;gap:8px;padding:6px 10px 2px 16px}
 #project{flex:1;min-width:0;justify-content:flex-start;font-size:19px}
@@ -39,7 +42,7 @@ nav{display:flex;gap:7px;padding:4px 14px 9px;align-items:center}
 #agents{display:flex;background:#e9ebf4;border-radius:12px;padding:3px;flex-shrink:0}
 #agents button{min-height:32px;padding:0 11px;border-radius:9px;font-size:13px;color:var(--soft)}
 #agents .on{background:var(--card);color:var(--ink);font-weight:600;box-shadow:0 1px 3px #0001}
-#model{flex-shrink:1}
+nav .chip{display:block}#model{flex-shrink:1}
 #tasks button{width:calc(100% - 28px);margin:0 14px 7px;justify-content:flex-start;background:var(--tint);color:#4a39cf;border-radius:12px;padding:0 12px;font-size:13px;overflow:hidden;white-space:nowrap}
 #update{width:calc(100% - 28px);margin:0 14px 7px;justify-content:flex-start;background:#e4f5ea;color:#1c6b3c;border-radius:12px;padding:0 12px;font-size:13px}
 #tasks .ask{background:#fff3dc;color:var(--warn)}

@@ -15,22 +15,23 @@
 <body>
 <main id="welcome">
   <img class="hero" src="pair.svg" alt="">
-  <h1>连接你的电脑</h1>
-  <p>给电脑上的 Codex 和 Antigravity 发任务，<br>审批操作，随时查看进度。</p>
+  <h1 data-t>连接你的电脑</h1>
+  <p><span data-t>给电脑上的 Codex 和 Antigravity 发任务，</span><br><span data-t>审批操作，随时查看进度。</span></p>
   <ol>
-    <li>手机和电脑都装好 Tailscale，登录同一个账号</li>
-    <li>在电脑上运行 <code>./pocketreins app --project 项目目录</code></li>
-    <li>扫描终端里的二维码</li>
+    <li data-t>手机和电脑都装好 Tailscale，登录同一个账号</li>
+    <li><span data-t>在电脑上运行</span> <code>./pocketreins app --project <span data-t>项目目录</span></code></li>
+    <li data-t>扫描终端里的二维码</li>
   </ol>
-  <small id="old" hidden>旧版配对已停用，请扫描新版电脑端的二维码。</small>
-  <button class="primary" id="scan">扫描配对码</button>
-  <button class="plain" id="manual">手动输入配对码</button>
+  <small id="old" data-t hidden>旧版配对已停用，请扫描新版电脑端的二维码。</small>
+  <button class="primary" id="scan" data-t>扫描配对码</button>
+  <button class="plain" id="manual" data-t>手动输入配对码</button>
+  <div id="language" class="langs" role="group" aria-label="语言 / Language"></div>
 </main>
 <main id="desk" hidden>
   <header>
-    <button id="project" aria-label="切换项目"><b>等待同步</b><i data-i="down"></i></button>
+    <button id="project" aria-label="切换项目" data-t><b data-t>等待同步</b><i data-i="down"></i></button>
     <span id="status">连接中</span>
-    <button id="settings" class="round" aria-label="设置"><i data-i="gear"></i></button>
+    <button id="settings" class="round" aria-label="设置" data-t><i data-i="gear"></i></button>
   </header>
   <nav>
     <div id="agents" role="group" aria-label="Agent"></div>
@@ -40,25 +41,25 @@
   <button id="update" hidden></button>
   <div id="tasks"></div>
   <section id="feed" aria-live="polite"></section>
-  <section id="ask" hidden aria-label="需要你确认"></section>
+  <section id="ask" hidden aria-label="需要你确认" data-t></section>
   <footer>
     <div id="queue"></div>
     <div id="composer">
       <div id="files"></div>
       <textarea id="message" rows="1" maxlength="20000" placeholder="等待电脑连接…" autocomplete="off"></textarea>
       <div class="bar">
-        <button id="attach" class="round" aria-label="添加图片或文件"><i data-i="plus"></i></button>
-        <button id="sessions" class="chip"><i data-i="chat"></i><span>会话</span></button>
-        <button id="tools" class="chip"><i data-i="grid"></i><span>功能</span></button>
+        <button id="attach" class="round" aria-label="添加图片或文件" data-t><i data-i="plus"></i></button>
+        <button id="sessions" class="chip"><i data-i="chat"></i><span data-t>会话</span></button>
+        <button id="tools" class="chip"><i data-i="grid"></i><span data-t>功能</span></button>
         <span class="gap"></span>
-        <button id="send" class="round" disabled aria-label="发送"><i data-i="up"></i></button>
+        <button id="send" class="round" disabled aria-label="发送" data-t><i data-i="up"></i></button>
       </div>
     </div>
   </footer>
 </main>
 <div id="veil" hidden>
   <section id="sheet" role="dialog" aria-modal="true" aria-labelledby="title">
-    <header><h2 id="title"></h2><button id="close" class="round" aria-label="关闭"><i data-i="close"></i></button></header>
+    <header><h2 id="title"></h2><button id="close" class="round" aria-label="关闭" data-t><i data-i="close"></i></button></header>
     <div id="content"></div>
   </section>
 </div>

@@ -68,7 +68,7 @@ public final class MainActivity extends Activity {
             });
         }
         notices = getSystemService(NotificationManager.class);
-        notices.createNotificationChannel(new NotificationChannel("status","任务状态",NotificationManager.IMPORTANCE_DEFAULT));
+        prepareNotices(this);
         web = new WebView(this);
         web.setBackgroundColor(background);
         web.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
@@ -141,6 +141,19 @@ public final class MainActivity extends Activity {
         setContentView(root);
         web.loadUrl(PAGE);
         current=new WeakReference<>(this);
+    }
+    /** Until the user chooses, the app follows the phone: Chinese on a Chinese phone, English on any other. */
+    static String language(Context context) {
+        String own="zh".equals(java.util.Locale.getDefault().getLanguage()) ? "zh" : "en";
+        return context.getSharedPreferences("connect",MODE_PRIVATE).getString("language",own);
+    }
+    static String say(Context context,String chinese,String english) {
+        return "en".equals(language(context)) ? english : chinese;
+    }
+    /** Also renames the channel when the language changes. */
+    static void prepareNotices(Context context) {
+        context.getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(
+            "status",say(context,"任务状态","Task status"),NotificationManager.IMPORTANCE_DEFAULT));
     }
     static void installResult(String text) {
         MainActivity a=current.get();
@@ -229,13 +242,22 @@ public final class MainActivity extends Activity {
                 return new String(cipher.doFinal(data),"UTF-8");
             } catch (Exception e) {return "invalid";}
         }
+        @JavascriptInterface public String language() {return MainActivity.language(MainActivity.this);}
+        @JavascriptInterface public void setLanguage(String to) {
+            if (!"zh".equals(to) && !"en".equals(to)) return;
+            prefs.edit().putString("language",to).apply();
+            prepareNotices(MainActivity.this);
+        }
         @JavascriptInterface public boolean clear() {
             try {
                 KeyStore store=KeyStore.getInstance("AndroidKeyStore");
                 store.load(null);
                 store.deleteEntry(ALIAS);
                 notices.cancelAll();
-                return prefs.edit().clear().commit();
+                String chosen=prefs.getString("language",null);
+                SharedPreferences.Editor edit=prefs.edit().clear();
+                if (chosen!=null) edit.putString("language",chosen);
+                return edit.commit();
             } catch (Exception e) {return false;}
         }
         // Saving: the user picks the place, then the page hands over the content piece by piece.
@@ -340,7 +362,7 @@ public final class MainActivity extends Activity {
             PendingIntent action=PendingIntent.getActivity(MainActivity.this,0,open,PendingIntent.FLAG_IMMUTABLE);
             notices.notify(1,new Notification.Builder(MainActivity.this,"status")
                 .setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle("PocketReins")
-                .setContentText("任务状态已更新，打开查看").setAutoCancel(true)
+                .setContentText(say(MainActivity.this,"任务状态已更新，打开查看","A task has news. Open to see it")).setAutoCancel(true)
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(action).build());
         }
     }

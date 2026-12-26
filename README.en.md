@@ -11,9 +11,9 @@ PocketReins lets you run [Codex](https://developers.openai.com/codex/) and Antig
 - **No server of your own**: phone and computer connect through Tailscale, and messages are also end-to-end encrypted with a pairing key.
 - **Your existing accounts**: agents run on your computer with the accounts and quota you already have.
 
-> The app, the WeChat bot and the terminal output are currently in Chinese only. Chinese labels are given below where you need them.
+> The app is available in English and Chinese. It follows your phone's language, and you can change it on the first screen or in Settings. The WeChat bot and the terminal output are in Chinese only.
 
-![Approval card, answer and tools panel in the app](docs/images/app.png)
+![Approval card, answer and tools panel in the app](docs/images/app.en.png)
 
 ## Quick start
 
@@ -51,7 +51,7 @@ On your phone, open [Releases](../../releases/latest), download `PocketReins-<ve
 ./pocketreins app --project ~/Projects/project-a --project ~/Projects/project-b
 ```
 
-In the app, tap 扫描配对码 (scan pairing code) and scan the QR code in the terminal. Check the address, then confirm. The code is valid for 5 minutes.
+In the app, tap **Scan pairing code** and scan the QR code in the terminal. Check the address, then confirm. The code is valid for 5 minutes.
 
 From then on, just run `./pocketreins app`. Projects and pairing are kept. Leave the terminal running and keep the computer awake.
 
@@ -62,21 +62,22 @@ From then on, just run `./pocketreins app`. Projects and pairing are kept. Leave
 | To do this | Do that |
 | --- | --- |
 | Send a task | Type it. You can queue up to 5 more while one is running |
-| Approve | The card shows the full command. Tap 允许 (allow), 拒绝 (deny) or 本次会话都允许 (allow all in this session) |
-| Switch | Change project, agent, permission mode and model at the top. Change conversation under 会话 (sessions) |
+| Approve | The card shows the full command. Tap **Allow**, **Deny** or **Allow all in this session** |
+| Switch | Change project, agent, permission mode and model at the top. Change conversation under **Sessions** |
 | Send pictures and files | Tap **+**. Up to 10 per message, 50 MB each |
-| Get a file from the computer | Ask for it, for example "send me the compiled PDF", or browse 功能 → 项目文件 (tools → project files) |
-| See progress, history and usage | Tap 功能 (tools) |
-| Free up context | 功能 → 压缩上下文 (tools → compact context). This uses some quota |
+| Get a file from the computer | Ask for it, for example "send me the compiled PDF", or browse **Tools → Files** |
+| See progress, history and usage | Tap **Tools** |
+| Change the language | Choose 中文 or English on the first screen or in Settings |
+| Free up context | **Tools → Compact**. This uses some quota |
 
 **Permission modes**
 
 | Mode | Effect |
 | --- | --- |
-| 逐次询问 Ask each time (default) | Asks before sensitive actions |
-| 自动改文件 Auto-edit | Accepts file edits inside the project |
-| 只分析 Analyze only | Does not change files |
-| 跳过审批 Skip approvals | Runs any command without asking. Switch back when you are done |
+| Ask first (default) | Asks before sensitive actions |
+| Auto-edit | Accepts file edits inside the project |
+| Analyze only | Does not change files |
+| Skip approvals | Runs any command without asking. Switch back when you are done |
 
 **WeChat reminders**: start once with `--login` and scan the code with WeChat. When the app is in the background, you then get a WeChat reminder whenever a task finishes, fails or needs approval. Reminders contain no task content.
 
@@ -98,7 +99,7 @@ Scan the code in the terminal with WeChat, then send the bot `/menu` or a task. 
 | `/new` `/list` `/switch 2` `/current` | Start, list, switch and show sessions |
 | `/history 5` | Show recent turns, up to 10, without using quota |
 | `/usage` `/compact` | Show usage, compact the context |
-| `/mode default\|edit\|plan\|yolo` | Ask each time, auto-edit, analyze only, skip approvals |
+| `/mode default\|edit\|plan\|yolo` | Ask first, auto-edit, analyze only, skip approvals |
 | `/model` `/agent codex\|antigravity` | Change model and agent |
 | `/dir 2` `/dir subfolder` `/dir -` | Change project, within the allowed folders |
 | `/send path` | Send a project file to WeChat |
@@ -178,7 +179,7 @@ Both use one JSON-RPC message per line. Antigravity speaks the [Agent Client Pro
 **Privacy**
 
 - Task content goes to the agent's model service, just as when you use the agent on the computer.
-- Tasks sent through WeChat, and files you forward with 发到微信 (send to WeChat), pass through Tencent's servers, and Tencent can see the public IP address of your computer or proxy. Use only the app for sensitive projects.
+- Tasks sent through WeChat, and files you forward with **Send to WeChat**, pass through Tencent's servers, and Tencent can see the public IP address of your computer or proxy. Use only the app for sensitive projects.
 - Once Tailscale HTTPS is on, your computer's `ts.net` name appears in public certificate logs.
 - Pairing and sign-in data are stored in `~/.local/share/connect-pocket/`. Received files are kept there too, and are cleaned up at the first start after 7 days.
 
