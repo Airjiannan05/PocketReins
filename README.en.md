@@ -43,7 +43,7 @@ If the second command asks you to enable HTTPS, open the link it prints, confirm
 
 **3. Install the app**
 
-Copy `PocketReins-<version>.apk` from the `dist/` folder to your phone and install it. The APK comes with the release package, not with the source code.
+On your phone, open [Releases](../../releases/latest), download `PocketReins-<version>.apk` and install it. The same file is in the `dist/` folder of the release package.
 
 **4. Start and pair**
 

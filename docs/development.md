@@ -28,4 +28,4 @@ npm run release         # 测试、查密钥、构建并打包发布包
 - 浏览器联调默认使用 `/usr/bin/google-chrome`，可用 `CHROME` 指定本机 Chromium。
 - Android 构建需要 JDK 17 或更高版本、Android SDK Platform 35、Build Tools 35.0.0、zip 和 OpenSSL。设置 `ANDROID_HOME` 后运行。
 - 首次构建会在 `~/.local/share/connect-signing/` 生成签名密钥，请妥善备份，不要上传到仓库。覆盖安装需要同一个签名，所以自己构建的 APK 不能覆盖别人发布的版本，要先卸载。
-- 发布新版：把 `package.json`、`package-lock.json` 和 `android/AndroidManifest.xml` 改成同一版本号，`versionCode` 加 1，运行 `npm run release`，得到 `dist/PocketReins-版本号.zip`，再上传到 GitHub Releases。`dist/` 不进入仓库。电脑端启动时读取 `dist/latest.json`，把其中的 APK 提供给手机。
+- 发布新版：把 `package.json`、`package-lock.json` 和 `android/AndroidManifest.xml` 改成同一版本号，`versionCode` 加 1，运行 `npm run release`，得到 `dist/PocketReins-版本号.zip`，再把它和 `dist/PocketReins-版本号.apk` 一起上传到 GitHub Releases。`dist/` 不进入仓库。电脑端启动时读取 `dist/latest.json`，把其中的 APK 提供给手机。

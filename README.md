@@ -41,7 +41,7 @@ sudo tailscale serve --bg 8766
 
 **3. 安装 App**
 
-把 `dist/` 里的 `PocketReins-版本号.apk` 传到手机安装。源码里没有 APK，需要从发布包获取。
+用手机打开 [Releases](../../releases/latest)，下载 `PocketReins-版本号.apk` 并安装。发布包的 `dist/` 里也有同一个文件，可以传到手机安装。
 
 **4. 启动并配对**
 
