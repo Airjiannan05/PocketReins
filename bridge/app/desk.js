@@ -7,6 +7,7 @@ import {basename,dirname,join,relative,resolve,sep} from 'node:path'
 import {imageType,mimeOf,names,safeName} from '../wechat/hub.js'
 import {maxMedia} from '../wechat/ilink.js'
 import {modes} from '../wechat/sessions.js'
+import {Table} from './table.js'
 
 const queueLimit=5,fileLimit=10
 // Raw bytes per message. Small enough that a stop or an approval never waits long behind one.
@@ -42,6 +43,7 @@ export class Desk {
     // Commands made for an earlier run of this program are refused.
     this.epoch=randomBytes(9).toString('hex')
     this.uploads=new Map()
+    this.table=new Table(hub)
   }
   // Files arrive in order, piece by piece, into the same private folder as those from WeChat.
   put({file,name,size,offset,data}) {
@@ -148,7 +150,9 @@ export class Desk {
     const rev=`${this.epoch}/${lane.key}/${lane.feed}`
     const fresh=client.sent!==rev
     client.sent=rev
+    if (!client.seated) client.table=null
     return {
+      round:{busy:this.table.busy(lane.dir)},table:client.seated?this.table.view(lane.dir,client):undefined,
       epoch:this.epoch,computer:hostname(),wechat:!!hub.api,modes,version:this.version,
       release:this.release && {version:this.release.version,code:this.release.code,size:this.release.size,sha256:this.release.sha256},
       projects:hub.state.dirs.map(d=>({dir:d,name:basename(d),path:d.replace(homedir(),'~')})),
@@ -180,9 +184,10 @@ export class Desk {
   async handle(client,m) {
     const {hub}=this
     client.visible=!!m.visible
+    client.seated=!!m.seated
     const lane=this.look(client,m.view)
     if (m.op==='sync') {
-      if (m.reload) client.sent=null
+      if (m.reload) client.sent=client.table=null
       return
     }
     if (m.epoch!==this.epoch) throw Error('电脑端已重启，请核对后再操作一次')
@@ -254,7 +259,18 @@ export class Desk {
       else if (m.name==='effort' && /^[a-z]{2,12}$/.test(m.value)) lane.config.effort=m.value
       else throw Error('无效的设置')
       return hub.setting(lane)
-    } else if (m.op==='share') {
+    } else if (m.op==='table-say') {
+      if (typeof m.text!=='string' || !m.text.trim() || m.text.length>8000) throw Error('请输入 1 至 8000 个字符')
+      this.table.say(lane.dir,m.text.trim(),m.to||undefined)
+    } else if (m.op==='table-again') this.table.again(lane.dir)
+    else if (m.op==='table-sum') this.table.sum(lane.dir,m.by)
+    else if (m.op==='table-stop') await this.table.stop(lane.dir)
+    else if (m.op==='table-new') this.table.fresh(lane.dir)
+    else if (m.op==='table-options') return this.table.options(lane.dir,String(m.agent))
+    else if (m.op==='table-set') this.table.set(lane.dir,String(m.agent),m.name,m.value)
+    else if (m.op==='table-list') return this.table.list(lane.dir)
+    else if (m.op==='table-open') this.table.open(lane.dir,m.meeting)
+    else if (m.op==='share') {
       // An explicit tap. Files named by the agent are never sent to WeChat from here on their own.
       if (!hub.api) throw Error('电脑端没有连接微信')
       const {real,error}=hub.sendable(String(m.path),lane.dir)

@@ -1,7 +1,7 @@
 {
   "name": "pocketreins",
   "private": true,
-  "version": "2.4.1",
+  "version": "2.5.1",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -10,12 +10,15 @@
   "scripts": {
     "start": "./pocketreins app",
     "test": "node --test test/*.test.js",
-    "test:app": "node --test test/app.test.js && node test/app-browser.js",
+    "test:app": "node --test test/app.test.js && node test/app-browser.js && node test/table-browser.js",
+    "test:table": "node test/table-cli.js",
     "test:cli": "node test/wechat-cli.js codex",
     "test:cli:live": "node test/wechat-cli.js antigravity",
     "check:secrets": "node scripts/secrets.js",
     "android": "bash scripts/android.sh",
-    "release": "bash scripts/release.sh"
+    "release": "bash scripts/release.sh",
+    "phone": "bash scripts/phone.sh",
+    "test:phone": "node test/app-phone.js"
   },
   "dependencies": {
     "https-proxy-agent": "9.1.0",

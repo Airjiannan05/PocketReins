@@ -67,6 +67,7 @@ From then on, just run `./pocketreins app`. Projects and pairing are kept. Leave
 | Send pictures and files | Tap **+**. Up to 10 per message, 50 MB each |
 | Get a file from the computer | Ask for it, for example "send me the compiled PDF", or browse **Tools → Files** |
 | See progress, history and usage | Tap **Tools** |
+| Let both agents discuss | Tap **Table** next to the input box, see below |
 | Change the language | Choose 中文 or English on the first screen or in Settings |
 | Free up context | **Tools → Compact**. This uses some quota |
 
@@ -78,6 +79,21 @@ From then on, just run `./pocketreins app`. Projects and pairing are kept. Leave
 | Auto-edit | Accepts file edits inside the project |
 | Analyze only | Does not change files |
 | Skip approvals | Runs any command without asking. Switch back when you are done |
+
+**Round table**
+
+![The round table in pixel art: a question, the discussion and the minutes](docs/images/table.png)
+
+You, Codex and Antigravity discuss the current project. The seat for a third agent is still empty. Whatever anyone says becomes a card on the table that everybody reads.
+
+1. Ask a question. In the first round all write at the same time without seeing each other, so nobody is swayed.
+2. Tap **Another round**: they read the new cards and respond in turn. You can speak at any time, or tap a figure to ask only that one.
+3. Tap **Sum up** and choose who writes the conclusion, agreements, disagreements and next steps.
+4. Tap **Hand to Codex**: the minutes go into the input box of the normal conversation, and you send them when you are ready.
+
+The settings icon at the top gives each seat its own model and thinking level. By default they are the same as in the normal conversation. Each card notes the model it was written with.
+
+Meetings are read-only, and every command an agent asks for is refused. Each round uses one turn of every agent's quota, and rounds never continue on their own without you. Each project keeps its last 10 meetings.
 
 **WeChat reminders**: start once with `--login` and scan the code with WeChat. When the app is in the background, you then get a WeChat reminder whenever a task finishes, fails or needs approval. Reminders contain no task content.
 
@@ -185,11 +201,11 @@ Both use one JSON-RPC message per line. Antigravity speaks the [Agent Client Pro
 
 **Limits**
 
+- Android freezes the app about a minute after it goes to the background. After that it shows no notifications until you open it again. Tasks on the computer carry on. For dependable reminders, sign in to WeChat.
 - Antigravity uses the command-line conversation store, so conversations from the desktop app do not appear.
 - Do not send messages to the same session from the computer and the phone at the same time.
 - Stopping a task does not undo changes already written. Commit important projects to git first.
 - Tailscale takes the VPN slot on Android, so it cannot run together with another VPN or proxy app.
-- Android may close the app in the background. Sign in to WeChat if you need dependable reminders.
 
 **`tailscale up` hangs?** This happens when a Clash-type proxy on the computer uses a virtual network adapter (TUN). Add the line `HTTPS_PROXY=http://127.0.0.1:7890` (with your proxy's port) to the end of `/etc/default/tailscaled`, run `sudo systemctl restart tailscaled` and try again.
 

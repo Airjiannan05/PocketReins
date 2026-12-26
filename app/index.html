@@ -51,10 +51,30 @@
         <button id="attach" class="round" aria-label="添加图片或文件" data-t><i data-i="plus"></i></button>
         <button id="sessions" class="chip"><i data-i="chat"></i><span data-t>会话</span></button>
         <button id="tools" class="chip"><i data-i="grid"></i><span data-t>功能</span></button>
+        <button id="round" class="chip" hidden><i data-i="table"></i><span data-t>圆桌</span></button>
         <span class="gap"></span>
         <button id="send" class="round" disabled aria-label="发送" data-t><i data-i="up"></i></button>
       </div>
     </div>
+  </footer>
+</main>
+<main id="table" hidden>
+  <header>
+    <button id="rise" aria-label="离开圆桌" data-t><i data-i="back"></i></button>
+    <div><b data-t>圆桌会议</b><small id="about"></small></div>
+    <button id="tune" aria-label="模型和思考强度" data-t><i data-i="gear"></i></button>
+    <button id="meetings" aria-label="会议" data-t><i data-i="list"></i></button>
+  </header>
+  <div id="stage"><canvas id="scene" role="img" aria-label="圆桌会议" data-t></canvas><div id="tags"></div></div>
+  <section id="cards" aria-live="polite"></section>
+  <footer>
+    <div class="acts">
+      <button id="again" data-t>再来一轮</button>
+      <button id="sum" data-t>总结</button>
+      <button id="halt" data-t hidden>停止讨论</button>
+    </div>
+    <div id="to" role="group" aria-label="问谁" data-t></div>
+    <div class="say"><textarea id="speech" rows="1" maxlength="8000" autocomplete="off"></textarea><button id="speak" aria-label="发送" data-t disabled><i data-i="up"></i></button></div>
   </footer>
 </main>
 <div id="veil" hidden>

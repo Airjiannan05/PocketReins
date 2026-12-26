@@ -56,7 +56,8 @@ test('English covers the app, the connection, the page and what the computer rep
   assert.ok(page.length>15)
   // In both languages on purpose, only used for Chinese, only sent to WeChat, or part of a longer text that has its own entry.
   const both=['语言 / Language','执行失败',' 天',' 小时','✅ 已在 App 中处理。',' 亿',' 万','{1} 月 {2} 日','中文']
-  const all={page,app:texts(read('app/app.js')),link:texts(read('app/link.js')),protocol:texts(read('ui/protocol.js')),
+  const all={page,app:texts(read('app/app.js')),table:texts(read('app/table.js')),scene:texts(read('app/scene.js')),
+    host:texts(read('bridge/app/table.js')).filter(x=>!/^圆桌会议( · |出错)|^\[|^💬|^的总结写好了$|^这一轮讨论完了$|^读取选项$/.test(x)),link:texts(read('app/link.js')),protocol:texts(read('ui/protocol.js')),
     desk:texts(read('bridge/app/desk.js')),
     // What sessions tell the agent, and the lines from which a stored message is read back, never reach the screen.
     sessions:texts(read('bridge/wechat/sessions.js').replace(/\nfunction asked[\s\S]*?\n}\nfunction withFiles[\s\S]*?\n}/,'')),

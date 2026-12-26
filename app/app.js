@@ -2,10 +2,11 @@ import {language,languages,remarks,say,setLanguage,tr} from './i18n.js'
 import {Link} from './link.js'
 import {markdown} from './markdown.js'
 import {decode,encode,parseAppInvitation,uid} from './protocol.js'
+import {roundTable} from './table.js'
 
 const $=id=>document.getElementById(id)
 const native=window.ConnectNative
-const icons={plus:'M12 5v14M5 12h14',down:'m7 10 5 5 5-5',up:'M12 20V4m-7 7 7-7 7 7',close:'M6 6l12 12M6 18 18 6',
+const icons={back:'M19 12H5m6-6-6 6 6 6',table:'M3 9a9 4 0 1 0 18 0a9 4 0 1 0-18 0M12 13v7M8 20h8',plus:'M12 5v14M5 12h14',down:'m7 10 5 5 5-5',up:'M12 20V4m-7 7 7-7 7 7',close:'M6 6l12 12M6 18 18 6',
   grid:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
   pulse:'M3 12h4l3-8 4 16 3-8h4',clock:'M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0',
   chart:'M5 20V11M12 20V4M19 20v-6',folder:'M3 18V6q0-1 1-1h5l2 3h9q1 0 1 1v9q0 1-1 1H4q-1 0-1-1z',
@@ -54,7 +55,7 @@ const ago=time=>{
   return m<1?say`刚刚`:m<60?say`${m} 分钟前`:m<1440?say`${Math.round(m/60)} 小时前`:say`${Math.round(m/1440)} 天前`
 }
 
-let state,view,turns=[],saved,linked='连接中',toastTimer,stream,scanTimer
+let table,state,view,turns=[],saved,linked='连接中',toastTimer,stream,scanTimer
 // The answer being composed for the open question, so that an update does not wipe it.
 let draft={}
 const drafts={},input=$('message'),feed=$('feed')
@@ -71,6 +72,7 @@ const link=new Link({
     $('status').textContent=tr(text)
     $('status').className=link.online?'online':''
     controls()
+    table?.controls()
   },
   state:update,
   persist(info) {
@@ -79,7 +81,7 @@ const link=new Link({
   },
   failed(text) {show(false);toast(text)}
 })
-link.context=()=>({view,epoch:state?.epoch})
+link.context=()=>({view,epoch:state?.epoch,seated:!!table?.open})
 // Resolves to undefined after telling the user about a failure.
 async function ask(op,params) {
   try {
@@ -101,7 +103,10 @@ function update(s) {
     turns=s.turns
     drawFeed(moved || before?.session!==s.session)
   } else if (before?.loading!==s.loading || before?.trouble!==s.trouble) drawFeed()
-  if (document.hidden && before && (s.request && s.request.key!==before.request?.key || before.busy && !s.busy)) native?.notifyDone()
+  if (document.hidden && before && (s.request && s.request.key!==before.request?.key || before.busy && !s.busy || !moved && before.round?.busy && !s.round?.busy)) native?.notifyDone()
+  $('round').hidden=!s.round
+  $('round').classList.toggle('on',!!s.round?.busy)
+  table.update(s)
   $('project').firstChild.textContent=s.projects.find(p=>p.dir===view.dir)?.name||view.dir
   $('agents').replaceChildren(...s.agents.map(a=>button(a.name,a.id===view.agent?'on':'',()=>go({dir:view.dir,agent:a.id}))))
   $('mode').textContent=tr(modeNames[s.mode]||s.mode)
@@ -299,6 +304,7 @@ function drawLive() {
 setInterval(()=>{
   const label=document.querySelector('#live .top span:nth-child(2)')
   if (label && state?.busy) label.textContent=tr(state.busy.step)+' · '+span(Date.now()-state.busy.since)
+  table.tick()
 },1000)
 
 // ---- approvals ----
@@ -459,10 +465,23 @@ function option(title,note,on,act) {
 $('close').onclick=closeSheet
 $('veil').onclick=e=>{if (e.target===$('veil')) closeSheet()}
 window.goBack=()=>{
-  if ($('veil').hidden) return false
-  closeSheet()
+  if (!$('veil').hidden) closeSheet()
+  else if (table.open) table.show(false)
+  else return false
   return true
 }
+// ---- round table ----
+table=roundTable({$,el,button,option,sheet,closeSheet,load,markdown,chip,ask,toast,copy,ago,clock,span,online:()=>link.online,
+  // The minutes become an ordinary task, which the user can change before sending it.
+  hand(agent,text) {
+    table.show(false)
+    drafts[agent+':'+view.dir]=text
+    if (agent===view.agent) input.value=text
+    else go({dir:view.dir,agent})
+    controls()
+    input.focus()
+  }})
+$('round').onclick=()=>table.show(true)
 $('project').onclick=()=>{
   if (state) sheet(say`项目`,...state.projects.map(p=>option(p.name,p.path,p.dir===view.dir,()=>go({dir:p.dir,agent:view.agent}))),
     el('p','',say`要增加项目，请在电脑上停止程序，再用 --project 加上目录重新启动。`))
@@ -717,11 +736,13 @@ function redraw() {
   update(state)
   drawAsk()
   drawFiles()
+  table.redraw()
 }
 const waiting=()=>empty(say`正在连接电脑…`,say`请保持手机上的 Tailscale 已连接，电脑端程序正在运行。`)
 
 // ---- pairing ----
 function show(desk) {
+  if (table.open) table.show(false)
   $('welcome').hidden=desk
   $('desk').hidden=!desk
 }

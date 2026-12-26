@@ -7,6 +7,9 @@ npm ci --ignore-scripts
 npm test                # 单元测试
 npm run test:app        # App 界面联调，需要 Chrome 和 OpenSSL
 npm run test:cli        # 真实 Codex 命令行，对接本地模拟模型
+npm run test:table      # 真实 Codex 和 Antigravity 开一次圆桌会议，后者使用已登录的账号和额度
+npm run phone           # 打开虚拟手机，安装并启动 dist/ 里最新的 App
+npm run test:phone      # 在虚拟手机上测试 App，可在后面加 -- 旧版.apk 测试更新
 npm run test:cli:live   # 真实 Antigravity，使用已登录的账号和额度
 npm run check:secrets   # 检查有没有泄漏密钥
 npm run android         # 构建 APK
@@ -22,6 +25,19 @@ npm run release         # 测试、查密钥、构建并打包发布包
 - **上传后**：GitHub Actions 会在每次推送和合并请求时再查一遍。
 
 误报时，在那一行末尾加注释 `gitleaks:allow`，或在 `.gitleaks.toml` 里排除，加之前先确认它真的不是密钥。如果密钥已经上传，要立即更换，只删除文件不够，因为 git 历史里还有。
+
+## 虚拟手机
+
+`npm run phone` 在电脑上打开一台 Android 15 虚拟手机，可以放在 VS Code 旁边。需要 Linux、KVM 和约 8 GB 磁盘空间。先安装 [Android 命令行工具](https://developer.android.com/studio#command-line-tools-only)到 `~/.local/share/android-sdk/cmdline-tools/latest/`，再运行：
+
+```bash
+S=~/.local/share/android-sdk
+$S/cmdline-tools/latest/bin/sdkmanager --sdk_root=$S platform-tools emulator 'system-images;android-35;google_apis;x86_64'
+```
+
+- 装在别处时设置 `POCKETREINS_SDK`。虚拟手机的数据也在这个目录里，不需要时整个删除即可。
+- `npm run test:phone` 每次从干净的虚拟手机开始，结束后不留下任何改动，也不接触真手机的配对。它使用测试证书，不经过 Tailscale。
+- 真实摄像头扫码、厂商的省电限制和移动网络，仍要用真手机确认。
 
 ## 其他说明
 

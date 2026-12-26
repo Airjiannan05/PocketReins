@@ -43,7 +43,7 @@ function environment() {
 }
 
 const effortNames={none:'关闭',minimal:'极低',low:'低',medium:'中',high:'高',xhigh:'很高',max:'最高',ultra:'极限'}
-const effort=id=>({id,name:effortNames[id]||id})
+export const effort=id=>({id,name:effortNames[id]||id})
 
 class Process {
   constructor(options) {

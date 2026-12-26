@@ -370,7 +370,7 @@ $$\unknowncommand{x}+1$$
   await page.evaluate(()=>{document.querySelector('#model').dataset.was=document.querySelector('#model').textContent;document.querySelector('#model').textContent='Default model'})
   assert.ok(await page.locator('nav .chip').evaluateAll(all=>all.every(n=>n.scrollWidth<=n.clientWidth)),'mode and model fit')
   await page.evaluate(()=>{const m=document.querySelector('#model');m.textContent=m.dataset.was})
-  await english('footer')
+  await english('#desk > footer')
   await page.click('#sessions')
   await page.waitForSelector('#content .option')
   await english('#sheet','整理实验部分','检查图表')

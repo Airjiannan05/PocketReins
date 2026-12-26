@@ -699,6 +699,7 @@ export class Hub {
     const busy=[...this.lanes.values()].filter(l=>l.busy)
     if (busy.length) this.say('⚠️ 电脑端已停止，正在执行的任务已中断。请重新启动后检查进度。')
     this.closed=true
+    this.table?.close()
     clearInterval(this.typer)
     clearTimeout(this.stageTimer)
     for (const lane of this.lanes.values()) this.drop(lane)
