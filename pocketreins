@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+if ! command -v node >/dev/null || ! command -v npm >/dev/null; then
+  echo "请安装 Node.js 22.15 或更高版本（含 npm）。" >&2
+  exit 1
+fi
+if [[ ! -d "$HERE/node_modules/ws" ]]; then
+  echo '请先在 PocketReins 目录运行 npm ci --ignore-scripts --no-fund --no-audit 安装依赖。启动时不会自动下载。' >&2
+  exit 1
+fi
+MAIN="$HERE/bridge/wechat/main.js"
+case "${1:-}" in
+  app) shift; exec node "$MAIN" --app "$@" ;;
+  wechat) shift; exec node "$MAIN" "$@" ;;
+  ''|help|-h|--help) exec node "$MAIN" --help ;;
+  *) echo '用法: ./pocketreins app 或 ./pocketreins wechat。查看全部参数: ./pocketreins --help' >&2; exit 1 ;;
+esac

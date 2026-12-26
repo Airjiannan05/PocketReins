@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# The former name of ./pocketreins, kept so that old commands still work.
+exec "$(cd "$(dirname "$0")" && pwd)/pocketreins" "$@"

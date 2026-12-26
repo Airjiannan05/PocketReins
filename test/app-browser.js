@@ -1,0 +1,357 @@
+// The app's page in real Chrome against the real server, over TLS with a throwaway certificate.
+import {chromium} from 'playwright-core'
+import QRCode from 'qrcode'
+import assert from 'node:assert/strict'
+import {execFileSync} from 'node:child_process'
+import {createHash,X509Certificate} from 'node:crypto'
+import {once} from 'node:events'
+import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
+import {createServer} from 'node:http'
+import {createServer as secure} from 'node:https'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {serveApp} from '../bridge/app/server.js'
+import {assets} from '../scripts/assets.js'
+import {fixture} from './desk.js'
+
+const name='pc.tail1234.ts.net',dir=mkdtempSync(join(tmpdir(),'connect-tls-'))
+execFileSync('openssl',['req','-new','-x509','-newkey','rsa:2048','-nodes','-keyout','key','-out','cert','-days','1','-subj','/CN='+name,
+  '-addext','subjectAltName=DNS:'+name],{cwd:dir,stdio:'ignore'})
+const cert=readFileSync(join(dir,'cert')),tls={cert,key:readFileSync(join(dir,'key'))}
+rmSync(dir,{recursive:true})
+const site=mkdtempSync(join(tmpdir(),'connect-site-'))
+assets(site)
+const pages=createServer((req,res)=>{
+  const file=req.url.slice(1)||'index.html'
+  const path=join(site,file)
+  // The same rule as in the Android shell.
+  if (!/^[A-Za-z0-9._-]+\.(js|css|html|svg|woff2)$/.test(file) || !existsSync(path)) {res.writeHead(404);return res.end()}
+  res.setHeader('Content-Type',({js:'application/javascript',css:'text/css',woff2:'font/woff2',svg:'image/svg+xml'})[file.split('.').pop()]||'text/html')
+  res.end(readFileSync(path))
+}).listen(0,'127.0.0.1')
+await once(pages,'listening')
+const apk=Buffer.alloc(600_000,9)
+const f=fixture({release:{version:'2.3.0',code:7,size:apk.length,sha256:createHash('sha256').update(apk).digest('hex'),data:apk}})
+let server=secure(tls).listen(0,'127.0.0.1'),code,leave
+await once(server,'listening')
+const port=server.address().port,host=name+':'+port
+const serve=async()=>{leave=await serveApp({server,desk:f.desk,state:f.state,save:f.save,host,onInvite:c=>{code=c}})}
+await serve()
+const spki=createHash('sha256').update(new X509Certificate(cert).publicKey.export({format:'der',type:'spki'})).digest('base64')
+const browser=await chromium.launch({executablePath:process.env.CHROME||'/usr/bin/google-chrome',headless:true,
+  args:['--no-proxy-server','--ignore-certificate-errors-spki-list='+spki,`--host-resolver-rules=MAP ${name} 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1`]})
+const page=await browser.newPage({viewport:{width:390,height:844},locale:'zh-CN',deviceScaleFactor:2})
+page.setDefaultTimeout(9000)
+const errors=[]
+page.on('pageerror',e=>errors.push(e.message))
+page.on('console',m=>{if (m.type()==='error' && !/WebSocket connection/.test(m.text())) errors.push(m.text())})
+mkdirSync('.build/screens',{recursive:true})
+const snap=n=>page.screenshot({path:`.build/screens/app-${n}.png`})
+const text=s=>page.textContent(s)
+try {
+  await page.addInitScript(()=>{window.ConnectNative={read:()=>localStorage.getItem('key')||'',save:k=>{localStorage.setItem('key',k);return true},
+    clear:()=>{localStorage.clear();return true},notificationsEnabled:()=>true,notifyDone:()=>{window.notified=(window.notified||0)+1},
+    createFile:()=>{window.raw='';setTimeout(()=>window.fileReady(true),50);return true},writeFile:d=>{window.raw+=atob(d);return true},
+    closeFile:ok=>{if (ok) window.written=btoa(window.raw);return true},
+    version:()=>'{"code":6,"name":"2.2.0"}',canInstall:()=>!!window.allowed,allowInstall:()=>{window.allowed=true},beginUpdate:()=>{window.raw='';return true},
+    installUpdate:h=>{window.installed={h,data:btoa(window.raw)};return window.refuse||''}}})
+  const url='http://127.0.0.1:'+pages.address().port
+  await page.goto(url)
+  await snap('welcome')
+  await page.evaluate(()=>localStorage.setItem('key','{"key":"x","relay":{"url":"wss://old.example/mqtt"}}'))
+  await page.reload()
+  await page.waitForSelector('#old')
+  await page.click('#manual')
+  await page.fill('#code','C2.abc')
+  await page.click('#content .primary')
+  assert.match(await text('#toast'),/新版配对码/)
+  await page.click('#close')
+  // Feed the scanner with the QR exactly as sharp as a camera would see it.
+  await page.evaluate(async src=>{
+    const canvas=document.createElement('canvas'),img=new Image()
+    canvas.width=canvas.height=900
+    img.src=src
+    await img.decode()
+    navigator.mediaDevices.getUserMedia=async()=>{
+      setInterval(()=>canvas.getContext('2d').drawImage(img,0,0,900,900),100)
+      return canvas.captureStream(10)
+    }
+  },await QRCode.toDataURL(code,{width:900,errorCorrectionLevel:'L'}))
+  await page.click('#scan')
+  await page.waitForFunction(h=>document.querySelector('.row2 b')?.textContent===h,host)
+  await snap('pair')
+  await page.click('#content .primary')
+  await page.waitForSelector('#status.online')
+  assert.equal(await text('#project b'),'paper')
+  await snap('empty')
+
+  await page.fill('#message','把实验部分润色一下 <img src=x onerror=alert(1)>')
+  await page.click('#send')
+  await page.waitForSelector('#live')
+  assert.equal(await page.inputValue('#message'),'')
+  const s=f.sessions[0]
+  s.emit({type:'step',step:'读取文件',detail:'main.tex'})
+  s.emit({type:'step',step:'运行命令',detail:'./build.sh && python3 check.py'})
+  s.emit({type:'step',step:'整理回复',text:'正在核对第 8 页的排版，**正文**没有溢出。'})
+  await page.fill('#message','再检查一下引用')
+  await page.click('#send')
+  await page.waitForSelector('#queue div')
+  await page.waitForSelector('#live .text')
+  await snap('running')
+  const answers=[]
+  s.emit({type:'request',id:1,tool:'运行命令',detail:'rm -rf build && ./build.sh\n# 目录 /home/me/paper',answer:r=>answers.push(r)})
+  await page.waitForSelector('#ask .yes')
+  await snap('approve')
+  await page.click('#ask .yes')
+  await page.waitForSelector('#ask',{state:'hidden'})
+  assert.deepEqual(answers,[{allow:true}])
+  s.emit({type:'request',id:2,tool:'提问',questions:[{key:'q',text:'图表用哪种配色？',options:[{label:'蓝色',description:'与正文一致'},{label:'灰色'}]}],answer:r=>answers.push(r)})
+  await page.click('#ask .option')
+  await snap('question')
+  await page.click('#ask .yes')
+  await page.waitForSelector('#ask',{state:'hidden'})
+  assert.deepEqual(answers[1].answers,{q:['蓝色']})
+  s.emit({type:'done',ok:true,text:'## 已完成\n\n改了 **3 处**，编译通过：\n\n1. 首句先给结论\n2. 统一术语 `baseline`\n   - 图 4 标题\n\n| 指标 | 之前 | 之后 |\n|---|---|---|\n| 页数 | 9 | 8 |\n\n```\n./build.sh\nOutput written (20 pages)\n```\n见 [main.tex](file:///home/me/main.tex)。<script>throw 1</script>\n\n[[send:plot.png]]'})
+  await page.waitForSelector('.answer.done')
+  await page.waitForFunction(()=>document.querySelector('.user:last-of-type, #live'))
+  assert.equal(await page.locator('.answer table td').count(),3)
+  assert.equal(await page.locator('#feed img, #feed script, #feed a').count(),0)
+  s.emit({type:'done',ok:false,text:'额度已用完'})
+  await page.waitForSelector('.answer.failed')
+  await page.evaluate(()=>document.querySelector('.answer').scrollIntoView())
+  await snap('answer')
+  await page.click('.file button:text("查看")')
+  await page.waitForFunction(()=>document.querySelector('.preview')?.naturalWidth===1)
+  await page.click('#content .quiet')
+  await page.waitForFunction(()=>/已保存/.test(document.querySelector('#toast').textContent))
+  assert.deepEqual(Buffer.from(await page.evaluate(()=>window.written),'base64'),f.png,'saved file is identical')
+  await page.click('#close')
+  await page.click('.file button:text("发到微信")')
+  await page.waitForFunction(()=>/正在发到微信/.test(document.querySelector('#toast').textContent))
+  assert.deepEqual(f.files,['plot.png'])
+
+  await page.click('#sessions')
+  await page.waitForSelector('#content .option')
+  await snap('sessions')
+  await page.click('#content .option:nth-of-type(3)')
+  await page.waitForFunction(()=>/旧回答/.test(document.querySelector('#feed').textContent))
+  await page.click('#mode')
+  await snap('mode')
+  await page.click('#content .option:nth-of-type(4)')
+  await page.waitForSelector('#content .danger')
+  assert.equal(await text('#mode'),'逐次询问','skipping approvals needs a second tap')
+  await page.click('#content .quiet')
+  await page.click('#model')
+  await page.click('#content .option:nth-of-type(2)')
+  await page.waitForFunction(()=>document.querySelector('#model').textContent==='fast')
+
+  // Formulas, next to things that only look like formulas.
+  await page.fill('#message','推导一下')
+  await page.click('#send')
+  await page.waitForSelector('#live')
+  const now=f.sessions.at(-1)
+  now.emit({type:'usage',usage:{used:180_000,size:258_400,label:'本会话累计',count:3_521_000}})
+  now.emit({type:'done',ok:true,text:String.raw`损失函数是 $\mathcal{L}(\theta)=\mathbb{E}_{x\sim p}\left[\|f_\theta(x)-y\|^2\right]$，其中 \(\theta\) 是参数，**步长 $\eta^*$ 固定**。
+
+$$
+\hat{\theta} = \arg\min_\theta \frac{1}{N}\sum_{i=1}^{N} \ell\big(f_\theta(x_i), y_i\big) + \lambda \|\theta\|_2^2
+$$
+
+1. 注意力：
+   \[
+   \mathrm{Attn}(Q,K,V)=\mathrm{softmax}\!\left(\frac{QK^\top}{\sqrt{d_k}}\right)V
+   \]
+2. 更新：$\theta_{t+1}=\theta_t-\eta\nabla L$
+
+\begin{align}
+a &= b + c \label{eq:one} \\
+  &= \begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}
+\end{align}
+
+| 量 | 值 |
+|---|---|
+| $|x|$ | $\sqrt{2}$ |
+
+价格是 $5，比 $10 便宜，也有 $5-$10 的。变量 $HOME/$USER 和 ${"`$x$`"} 不变。
+
+$$\unknowncommand{x}+1$$
+
+没有结束的 $$ 保持原样`})
+  await page.waitForFunction(()=>document.querySelectorAll('.answer:last-of-type .katex, .answer .katex').length>=10)
+  const last=page.locator('.answer').last()
+  assert.equal(await last.locator('.math').count(),4,'display formulas')
+  assert.equal(await last.locator('td .katex').count(),2)
+  assert.equal(await last.locator('strong .katex').count(),1)
+  assert.equal(await last.locator('td').count(),2,'bars inside a formula do not split the row')
+  const shown=await last.innerText()
+  for (const plain of ['价格是 $5，比 $10 便宜，也有 $5-$10 的','$HOME/$USER','$x$','没有结束的 $$ 保持原样']) assert.ok(shown.includes(plain),plain)
+  assert.ok(!shown.includes('\\frac') && !shown.includes('label'),shown)
+  assert.equal(await page.evaluate(async()=>{await document.fonts.ready;return [...document.fonts].filter(x=>x.status==='error').length}),0)
+  assert.ok(await page.evaluate(()=>[...document.fonts].some(x=>x.family.includes('KaTeX_Math') && x.status==='loaded')),'formula fonts load')
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'wide formulas scroll on their own')
+  const heights=await last.locator('p .katex .katex-base, .item>span .katex .katex-base, td .katex .katex-base').evaluateAll(all=>all.map(n=>n.getBoundingClientRect().height))
+  assert.ok(heights.length>8 && Math.max(...heights)<34,'inline formulas stay on their line: '+heights)
+  assert.ok(await last.locator('.math').first().evaluate(n=>n.getBoundingClientRect().height)<90,'display formula keeps its shape')
+  await last.evaluate(n=>n.scrollIntoView())
+  await page.evaluate(()=>{document.querySelector('#toast').hidden=true})
+  await snap('math')
+  await page.evaluate(()=>{const f=document.querySelector('#feed');f.scrollTop=f.scrollHeight})
+  await snap('math2')
+  // Panel of buttons.
+  const tool=async n=>{await page.click('#tools');await page.click(`.grid button:has-text("${n}")`)}
+  const back=()=>page.click('#close')
+  await page.click('#tools')
+  await snap('tools')
+  await back()
+  await tool('模型用量')
+  await page.waitForSelector('.note')
+  assert.match(await text('#content'),/18\.0 万 \/ 25\.8 万（70%）.*352\.1 万.*剩余 8%.*剩余 78%.*1234\.6 万/s)
+  await snap('usage')
+  await back()
+  await tool('历史记录')
+  await page.click('#content .option')
+  assert.match(await text('#content'),/旧回答/)
+  await page.click('#content .plain')
+  await page.waitForSelector('#content .option')
+  await snap('history')
+  await back()
+  await tool('任务状态')
+  await page.waitForSelector('#content .option')
+  await snap('status')
+  await page.click('#content .quiet')
+  await page.waitForFunction(()=>/已复制|复制失败/.test(document.querySelector('#toast').textContent))
+  await back()
+  mkdirSync(f.projects[1]+'/src/pages',{recursive:true})
+  writeFileSync(f.projects[1]+'/src/pages/index.html','<h1>你好</h1>\n'+'x'.repeat(300_000))
+  await tool('项目文件')
+  await page.waitForSelector('.picks')
+  assert.equal(await text('.picks .on'),'paper')
+  await page.click('.picks button:has-text("website")')
+  await page.waitForFunction(()=>document.querySelector('.picks .on')?.textContent==='website')
+  await snap('files')
+  assert.match(await text('#content'),/最近修改.*index\.html.*src\/pages.*全部文件.*src/s)
+  await page.click('#content .option:has-text("📁 src")')
+  await page.click('#content .option:has-text("📁 pages")')
+  await page.waitForFunction(()=>document.querySelectorAll('.crumbs button').length===3)
+  assert.equal(await text('.crumbs'),'website/src/pages')
+  await snap('folder')
+  await page.click('#content .option:has-text("index.html")')
+  await page.click('#content .primary')
+  await page.waitForSelector('.filetext')
+  assert.match(await text('.filetext'),/^<h1>你好<\/h1>/,'shown as text, not as a page')
+  assert.match(await text('#content'),/只显示开头 256 KB/)
+  await snap('text')
+  await page.click('#content .plain')
+  await page.click('#content .plain')
+  await page.waitForSelector('.crumbs')
+  await page.click('.crumbs button:has-text("website")')
+  await page.click('.picks button:has-text("paper")')
+  assert.equal(await text('#project b'),'paper','the conversation stays where it was')
+  await page.click('#content .option:has-text("plot.png")')
+  await snap('file')
+  await page.click('#content .quiet:has-text("提到")')
+  assert.match(await page.inputValue('#message'),/paper\/plot\.png $/)
+  await page.fill('#message','')
+  await tool('思考强度')
+  await page.click('#content .option:has-text("high")')
+  await page.waitForFunction(()=>/生效/.test(document.querySelector('#toast').textContent))
+  await tool('常用指令')
+  await page.click('#content .option:has-text("总结进展")')
+  assert.match(await page.inputValue('#message'),/总结一下/)
+  await page.fill('#message','')
+  await tool('压缩上下文')
+  await page.click('#content .primary')
+  await page.waitForSelector('#live')
+  f.sessions.at(-1).emit({type:'done',ok:true,text:''})
+  await page.waitForFunction(()=>/上下文已压缩/.test(document.querySelector('#feed').textContent))
+
+  // Another project keeps its own draft; a task left behind stays visible and reachable.
+  await page.fill('#message','长任务')
+  await page.click('#send')
+  await page.waitForSelector('#live')
+  await page.fill('#message','草稿')
+  await page.click('#project')
+  await page.click('#content .option:nth-of-type(2)')
+  await page.waitForFunction(()=>document.querySelector('#project b').textContent==='website')
+  assert.equal(await page.inputValue('#message'),'')
+  const busy=f.sessions.findLast(x=>x.sent.includes('长任务'))
+  busy.emit({type:'request',id:4,tool:'修改文件',detail:'b.tex',answer:r=>answers.push(r)})
+  await page.waitForSelector('#tasks .ask')
+  await snap('tasks')
+  await page.click('#tasks .ask')
+  await page.waitForSelector('#ask .no')
+  assert.equal(await page.inputValue('#message'),'草稿')
+  await page.click('#ask .no')
+  await page.waitForSelector('#ask',{state:'hidden'})
+  await page.click('#live button')
+  await page.waitForFunction(()=>/已停止/.test(document.querySelector('#feed').textContent))
+
+  // Pictures and files with a message.
+  await page.setInputFiles('#pickImage',{name:'截图.png',mimeType:'image/png',buffer:f.png})
+  await page.setInputFiles('#pickFile',[{name:'refs.bib',mimeType:'text/plain',buffer:Buffer.from('@article{x}')},{name:'extra.txt',mimeType:'text/plain',buffer:Buffer.from('no')}])
+  await page.waitForFunction(()=>document.querySelectorAll('#files div').length===3 && !document.querySelector('#send').disabled)
+  await snap('attach')
+  await page.click('#files div:nth-child(3) button')
+  await page.fill('#message','')
+  await page.click('#send')
+  await page.waitForFunction(()=>!document.querySelector('#files div'))
+  const got=f.sessions.at(-1).got
+  assert.deepEqual(got.map(x=>x.path.split('/').pop()),['截图.png','refs.bib'])
+  assert.deepEqual(readFileSync(got[0].path),f.png)
+  f.sessions.at(-1).emit({type:'done',ok:true,text:'收到'})
+  await page.waitForFunction(()=>/收到/.test(document.querySelector('#feed').textContent))
+
+  // The program on the computer restarts.
+  leave()
+  server.closeAllConnections()
+  await page.waitForFunction(()=>!document.querySelector('#status.online'))
+  await new Promise(r=>server.close(r))
+  server=secure(tls).listen(port,'127.0.0.1')
+  await once(server,'listening')
+  await serve()
+  await page.waitForSelector('#status.online')
+  await page.reload()
+  await page.waitForSelector('#status.online')
+  await page.waitForFunction(()=>document.querySelectorAll('.user').length>1)
+  for (const [w,h,n] of [[340,600,'small'],[844,390,'wide']]) {
+    await page.setViewportSize({width:w,height:h})
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no sideways scrolling at '+w)
+    await snap(n)
+  }
+  await page.setViewportSize({width:390,height:844})
+  // Update of the app itself: permission first, then a failed try, then the real one.
+  await snap('update')
+  await page.click('#update')
+  await page.click('#content .primary')
+  assert.equal(await page.evaluate(()=>window.allowed),true)
+  await page.evaluate(()=>{window.refuse='更新包校验失败，请重试'})
+  for (const expected of [/校验失败/,/交给系统安装/]) {
+    await page.click('#update')
+    await snap('update-ask')
+    await page.click('#content .primary')
+    await page.waitForFunction(x=>new RegExp(x).test(document.querySelector('#toast').textContent),expected.source)
+    await page.evaluate(()=>{window.refuse=''})
+  }
+  const {h,data}=await page.evaluate(()=>window.installed)
+  assert.equal(h,f.desk.release.sha256)
+  assert.deepEqual(Buffer.from(data,'base64'),apk,'package arrives unchanged')
+  await page.evaluate(()=>window.installResult('已取消更新'))
+  assert.equal(await text('#toast'),'已取消更新')
+  await page.click('#settings')
+  await snap('settings')
+  await page.click('#content .danger')
+  await page.click('#content .danger')
+  await page.waitForSelector('#scan')
+  assert.equal(await page.evaluate(()=>localStorage.getItem('key')),null)
+  assert.deepEqual(errors,[])
+  console.log('PASS app: scan, pair, task, queue, approve, question, answer, preview, save, attach, sessions, mode, model, projects, stop, restart, update, formulas, tools, forget')
+} catch(e) {await snap('failed');console.error(errors);throw e}
+finally {
+  await browser.close()
+  leave()
+  server.closeAllConnections()
+  server.close()
+  pages.close()
+  rmSync(site,{recursive:true})
+  await f.close()
+}

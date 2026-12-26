@@ -1,0 +1,16 @@
+# Rules for `npm run check:secrets`. Everything gitleaks knows, plus what is specific to PocketReins.
+title = "PocketReins"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "connect-pairing-code"
+description = "PocketReins pairing code"
+regex = '''\bC[123]\.[A-Za-z0-9_-]{80,}'''
+keywords = ["c1.", "c2.", "c3."]
+
+[[rules]]
+id = "connect-key-file"
+description = "Signing key, certificate or environment file"
+path = '''(?i)(\.(p12|pfx|jks|keystore|pem|key|gpg)|(^|/)connect-signing/.*|(^|/)\.env(\.[\w-]+)?)$'''

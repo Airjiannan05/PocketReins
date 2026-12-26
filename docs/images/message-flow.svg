@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1040" width="1200" height="1040" role="img" aria-label="一条消息从手机 App 经过 PocketReins 到达 Agent，再返回手机的过程" font-family="'Noto Sans CJK SC','PingFang SC','Microsoft YaHei',sans-serif">
+<defs><marker id="m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#4b35c9"/></marker><marker id="w" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#9a5b00"/></marker></defs>
+<rect x="0" y="0" width="1200" height="1040" rx="0" fill="#ffffff" stroke="none" />
+<rect x="384" y="28" width="552" height="930" rx="20" fill="#f6f7fc" stroke="none" />
+<rect x="30" y="496" width="860" height="284" rx="16" fill="#fff9ec" stroke="#ecd5a5" />
+<text x="50" y="524" font-size="15.5" fill="#9a5b00" font-weight="700" text-anchor="start">需要审批时</text>
+<rect x="384" y="28" width="552" height="930" rx="20" fill="none" stroke="#c9ccdf" />
+<text x="660" y="58" font-size="16" fill="#66698a" font-weight="600" text-anchor="middle">你的电脑</text>
+<rect x="40.0" y="76" width="200" height="66" rx="14" fill="#ffffff" stroke="#c9ccdf" />
+<text x="140" y="104" font-size="19" fill="#1c1b33" font-weight="700" text-anchor="middle">手机 App</text>
+<text x="140" y="127" font-size="13.5" fill="#66698a" font-weight="400" text-anchor="middle">点按钮、发消息</text>
+<line x1="140" y1="142" x2="140" y2="908" stroke="#c9ccdf" stroke-width="2" stroke-dasharray="3 6"/>
+<rect x="400.0" y="76" width="200" height="66" rx="14" fill="#4b35c9" stroke="#4b35c9" />
+<text x="500" y="104" font-size="19" fill="#fff" font-weight="700" text-anchor="middle">PocketReins</text>
+<text x="500" y="127" font-size="13.5" fill="#dcd6ff" font-weight="400" text-anchor="middle">转发和记录</text>
+<line x1="500" y1="142" x2="500" y2="908" stroke="#c9ccdf" stroke-width="2" stroke-dasharray="3 6"/>
+<rect x="720.0" y="76" width="200" height="66" rx="14" fill="#ffffff" stroke="#c9ccdf" />
+<text x="820" y="104" font-size="19" fill="#1c1b33" font-weight="700" text-anchor="middle">Agent 命令行</text>
+<text x="820" y="127" font-size="13.5" fill="#66698a" font-weight="400" text-anchor="middle">Codex 或 Antigravity</text>
+<line x1="820" y1="142" x2="820" y2="908" stroke="#c9ccdf" stroke-width="2" stroke-dasharray="3 6"/>
+<rect x="990.0" y="76" width="180" height="66" rx="14" fill="#ffffff" stroke="#c9ccdf" />
+<text x="1080" y="104" font-size="19" fill="#1c1b33" font-weight="700" text-anchor="middle">模型服务</text>
+<text x="1080" y="127" font-size="13.5" fill="#66698a" font-weight="400" text-anchor="middle">OpenAI 或 Google</text>
+<line x1="1080" y1="142" x2="1080" y2="908" stroke="#c9ccdf" stroke-width="2" stroke-dasharray="3 6"/>
+<line x1="148" y1="190" x2="491" y2="190" stroke="#4b35c9" stroke-width="2.2" marker-end="url(#m)"/>
+<text x="264" y="180" font-size="17" fill="#1c1b33" font-weight="600" text-anchor="middle">① 发送任务</text>
+<text x="264" y="211" font-size="13.5" fill="#66698a" font-weight="400" text-anchor="middle">端到端加密，经 Tailscale</text>
+<rect x="395" y="226" width="210" height="36" rx="10" fill="#efecff" stroke="#4b35c9" />
+<text x="500" y="250" font-size="15.5" fill="#1c1b33" font-weight="600" text-anchor="middle">② 解密，核对项目，排队</text>
+<line x1="508" y1="308" x2="811" y2="308" stroke="#4b35c9" stroke-width="2.2" marker-end="url(#m)"/>
+<text x="660" y="298" font-size="17" fill="#1c1b33" font-weight="600" text-anchor="middle">③ 启动程序，打开会话</text>
+<text x="660" y="329" font-size="13.5" fill="#66698a" font-weight="400" text-anchor="middle" font-family="ui-monospace,Menlo,Consolas,'DejaVu Sans Mono','Noto Sans CJK SC',monospace">codex app-server / agy acp</text>
+<line x1="508" y1="382" x2="811" y2="382" stroke="#4b35c9" stroke-width="2.2" marker-end="url(#m)"/>
+<text x="660" y="372" font-size="17" fill="#1c1b33" font-weight="600" text-anchor="middle">④ 写入任务</text>
+<text x="660" y="403" font-size="13.5" fill="#66698a" font-weight="400" text-anchor="middle" font-family="ui-monospace,Menlo,Consolas,'DejaVu Sans Mono','Noto Sans CJK SC',monospace">turn/start / session/prompt</text>
+<line x1="828" y1="456" x2="1071" y2="456" stroke="#4b35c9" stroke-width="2.2" marker-end="url(#m)" marker-start="url(#m)"/>
+<text x="1003" y="446" font-size="17" fill="#1c1b33" font-weight="600" text-anchor="middle">⑤ 调用模型</text>
+<text x="1003" y="477" font-size="13.5" fill="#66698a" font-weight="400" text-anchor="middle">用你登录的账号</text>
+<line x1="812" y1="556" x2="509" y2="556" stroke="#9a5b00" stroke-width="2.2" marker-end="url(#w)"/>
+<text x="660" y="546" font-size="17" fill="#1c1b33" font-weight="600" text-anchor="middle">⑥ 请求许可</text>
+<text x="660" y="577" font-size="13.5" fill="#66698a" font-weight="400" text-anchor="middle">Agent 停下来等待</text>
+<line x1="492" y1="612" x2="149" y2="612" stroke="#9a5b00" stroke-width="2.2" marker-end="url(#w)"/>
+<text x="264" y="602" font-size="17" fill="#1c1b33" font-weight="600" text-anchor="middle">⑦ 显示审批卡片</text>
+<text x="264" y="633" font-size="13.5" fill="#66698a" font-weight="400" text-anchor="middle">卡片里有完整命令</text>
+<line x1="148" y1="684" x2="491" y2="684" stroke="#9a5b00" stroke-width="2.2" marker-end="url(#w)"/>
+<text x="264" y="674" font-size="17" fill="#1c1b33" font-weight="600" text-anchor="middle">⑧ 允许或拒绝</text>
+<text x="264" y="705" font-size="13.5" fill="#66698a" font-weight="400" text-anchor="middle">端到端加密</text>
+<line x1="508" y1="740" x2="811" y2="740" stroke="#9a5b00" stroke-width="2.2" marker-end="url(#w)"/>
+<text x="660" y="730" font-size="17" fill="#1c1b33" font-weight="600" text-anchor="middle">⑨ 写回结果</text>
+<text x="660" y="761" font-size="13.5" fill="#66698a" font-weight="400" text-anchor="middle">Agent 按结果继续</text>
+<line x1="812" y1="832" x2="509" y2="832" stroke="#4b35c9" stroke-width="2.2" marker-end="url(#m)"/>
+<text x="660" y="822" font-size="17" fill="#1c1b33" font-weight="600" text-anchor="middle">⑩ 返回步骤和回复</text>
+<text x="660" y="853" font-size="13.5" fill="#66698a" font-weight="400" text-anchor="middle">一行一条 JSON</text>
+<line x1="492" y1="878" x2="149" y2="878" stroke="#4b35c9" stroke-width="2.2" marker-end="url(#m)"/>
+<text x="264" y="868" font-size="17" fill="#1c1b33" font-weight="600" text-anchor="middle">⑪ 实时显示</text>
+<text x="264" y="899" font-size="13.5" fill="#66698a" font-weight="400" text-anchor="middle">端到端加密，经 Tailscale</text>
+<text x="660" y="938" font-size="14.5" fill="#66698a" font-weight="400" text-anchor="middle">PocketReins 和 Agent 用标准输入输出收发 JSON，不经过网络</text>
+<text x="600.0" y="1000" font-size="14.5" fill="#66698a" font-weight="400" text-anchor="middle">步骤 ⑩ 和 ⑪ 在任务执行期间不断重复。App 不在前台时，PocketReins 可以另发一条微信提醒，不含任务内容。</text>
+</svg>
