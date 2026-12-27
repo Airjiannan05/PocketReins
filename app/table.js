@@ -165,9 +165,11 @@ export function roundTable({$,el,button,option,sheet,closeSheet,load,markdown,ch
       const t=state.table
       if (!t || !open) return
       if (t.dir!==dir) {
-        drafts[dir]=input.value
+        // What was typed before the first meeting arrived belongs to this one.
+        const first=!dir
+        if (!first) drafts[dir]=input.value
         dir=t.dir
-        input.value=drafts[dir]||''
+        if (!first) input.value=drafts[dir]||''
         to=''
         cards=[]
       }

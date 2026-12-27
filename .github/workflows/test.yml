@@ -37,4 +37,6 @@ jobs:
         with:
           node-version: '24'
       - run: npm ci --ignore-scripts --no-fund --no-audit
+      # Without it Chrome takes DejaVu Sans, which is much wider than the fonts on phones.
+      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends fonts-noto-core
       - run: node test/${{ matrix.test }}.js

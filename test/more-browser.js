@@ -240,8 +240,13 @@ async function dark() {
     await page.waitForSelector('#content .row2')
     await look('track','#sheet')
     await page.click('#close')
-    await page.click('#round')
-    await page.fill('#speech','Files or a database?')
+    // Typing starts before the computer has sent the meeting: the text has to stay.
+    await page.evaluate(()=>{
+      document.querySelector('#round').click()
+      const box=document.querySelector('#speech')
+      box.value='Files or a database?'
+      box.dispatchEvent(new Event('input'))
+    })
     await page.click('#speak')
     await page.waitForSelector('#speaking .live')
     f.sessions.findLast(s=>s.agent==='codex' && s.mode==='plan').emit({type:'done',ok:true,text:'**Files** and `code`.'})
