@@ -9,13 +9,17 @@ import {promisify} from 'node:util'
 import {agentEnvironment,detect} from '../agents.js'
 
 // The Antigravity desktop app installs its CLI outside PATH.
-export async function findAgents() {
+export async function findAgents({failed=()=>{},patience=90000}={}) {
   const found=detect(['codex'])
   const dirs=[...(process.env.PATH||'').split(':').filter(d=>d.startsWith('/')),join(homedir(),'.gemini','bin')]
   const agy=dirs.map(d=>join(d,'agy')).find(p=>{try {accessSync(p,constants.X_OK);return true} catch {return false}})
   if (agy) {
     // Oldest release checked with the ACP working directory.
-    const {stdout}=await promisify(execFile)(agy,['--version'],{timeout:10000,env:environment()}).catch(()=>({stdout:''}))
+    // Takes a moment as a rule, but more than ten seconds while a computer is still busy starting up.
+    const {stdout}=await promisify(execFile)(agy,['--version'],{timeout:patience,env:environment()}).catch(e=>{
+      failed(e)
+      return {stdout:''}
+    })
     const [major,minor,patch]=(stdout.match(/\d+/g)||[0,0,0]).map(Number)
     if (major>1 || major===1 && (minor>6 || minor===6 && patch>=4)) found.antigravity=agy
   }

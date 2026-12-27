@@ -110,7 +110,7 @@ if (args.allow) {
 // One folder that was moved must not keep the phone away from all others.
 const there=p=>!!statSync(p,{throwIfNoEntry:false})?.isDirectory(),missing=state.projects.filter(p=>!there(p))
 if (missing.length===state.projects.length) stop('项目目录已不存在，请重新指定 --project: '+missing.join('、'))
-const bins=await findAgents()
+const bins=await findAgents({failed:e=>console.log(e.killed?'⚠️ Antigravity 一直没有响应，这次先不使用。重新启动后会再试':'⚠️ Antigravity 无法运行，这次先不使用: '+(e.code??e.message))})
 if (!Object.keys(bins).length) stop('未找到可用的 codex 或 agy (1.6.4 以上)，请先安装并在电脑上登录')
 if (args.check) process.exit(0)
 if (args.agent) {
