@@ -157,6 +157,13 @@ export class Table {
     if (room.job) throw Error('这一轮还没有结束，请稍候或先停止')
     this.rest(room)
   }
+  // The project leaves the list. Its meetings stay stored.
+  forget(dir) {
+    const room=this.rooms.get(dir)
+    if (!room) return
+    this.leave(room)
+    this.rooms.delete(dir)
+  }
   fresh(dir) {
     const room=this.room(dir)
     this.leave(room)

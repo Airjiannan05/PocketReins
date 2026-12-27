@@ -84,7 +84,7 @@ export class Hub {
     state.held ||= []
     state.lanes ||= {}
     state.dirs=[...new Set([...state.projects,...(state.dirs||[]).filter(d=>this.root(d))])]
-    if (!state.dirs.includes(state.dir)) state.dir=state.dirs[0]
+    if (!state.dirs.includes(state.dir) || !this.root(state.dir)) state.dir=state.dirs.find(d=>this.root(d))||state.dirs[0]
     if (!bins[state.agent]) state.agent=Object.keys(bins)[0]
     mkdirSync(inbox,{recursive:true,mode:0o700})
     chmodSync(inbox,0o700)

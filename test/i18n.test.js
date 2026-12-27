@@ -58,7 +58,8 @@ test('English covers the app, the connection, the page and what the computer rep
   const both=['语言 / Language','执行失败',' 天',' 小时','✅ 已在 App 中处理。',' 亿',' 万','{1} 月 {2} 日','中文']
   const all={page,app:texts(read('app/app.js')),table:texts(read('app/table.js')),scene:texts(read('app/scene.js')),
     host:texts(read('bridge/app/table.js')).filter(x=>!/^圆桌会议( · |出错)|^\[|^💬|^的总结写好了$|^这一轮讨论完了$|^读取选项$/.test(x)),link:texts(read('app/link.js')),protocol:texts(read('ui/protocol.js')),
-    desk:texts(read('bridge/app/desk.js')),changes:texts(read('bridge/app/changes.js')),
+    desk:texts(read('bridge/app/desk.js')),changes:texts(['changes','undo','track'].map(n=>read(`bridge/app/${n}.js`)).join('\n')).filter(x=>x!=='开始记录改动').map(x=>x.replace(/: $/,': X')),
+    projects:texts(read('bridge/app/projects.js')).filter(x=>!/--allow|^找不到目录 $/.test(x)),
     // What sessions tell the agent, and the lines from which a stored message is read back, never reach the screen.
     sessions:texts(read('bridge/wechat/sessions.js').replace(/\nfunction asked[\s\S]*?\n}\nfunction withFiles[\s\S]*?\n}/,'')),
     // `say` in Java comes with its English.

@@ -5,7 +5,7 @@
 ```bash
 npm ci --ignore-scripts
 npm test                # 单元测试
-npm run test:app        # App 界面联调，需要 Chrome 和 OpenSSL
+npm run test:app        # App 界面联调，需要 Chrome 和 OpenSSL，三个脚本也可以分别运行
 npm run test:cli        # 真实 Codex 命令行，对接本地模拟模型
 npm run test:table      # 真实 Codex 和 Antigravity 开一次圆桌会议，后者使用已登录的账号和额度
 npm run test:service    # 后台服务，用真实的 systemd，名称、端口和数据都是临时的
@@ -26,6 +26,10 @@ npm run release         # 测试、查密钥、构建并打包发布包
 - **上传后**：GitHub Actions 会在每次推送和合并请求时再查一遍。
 
 误报时，在那一行末尾加注释 `gitleaks:allow`，或在 `.gitleaks.toml` 里排除，加之前先确认它真的不是密钥。如果密钥已经上传，要立即更换，只删除文件不够，因为 git 历史里还有。
+
+## GitHub 自动测试
+
+每次推送和合并请求时，GitHub Actions 会运行单元测试（Node.js 22.16 和 24）和三个 Chrome 界面联调，不使用任何账号。真实的 Codex、Antigravity、后台服务和虚拟手机仍要在本机测试，发版前运行。
 
 ## 虚拟手机
 

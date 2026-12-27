@@ -17,7 +17,7 @@ PocketReins（口袋里的缰绳）让你用手机指挥电脑上的 [Codex](htt
 
 **需要准备**
 
-- 一台 Linux 电脑，装有 Node.js 22.15 以上，并已登录 `codex` 或 `agy` 1.6.4 以上（Antigravity 桌面版自带）。
+- 一台 Linux 电脑，装有 Node.js 22.16 以上，并已登录 `codex` 或 `agy` 1.6.4 以上（Antigravity 桌面版自带）。
 - 一部 Android 9 以上的手机。iPhone 没有 App，可以用[微信](#只用微信)。
 
 **1. 安装依赖**
@@ -77,6 +77,10 @@ sudo tailscale serve --bg 8766
 | 看进度、历史和用量 | 点「功能」 |
 | 看 Agent 改了哪几行 | 点回复下方的「看改动」，或「功能」→「代码改动」。项目需要用 git 管理 |
 | 让两个 Agent 一起讨论 | 点输入框旁的「圆桌」，见下文 |
+| 撤销某个文件的改动 | 在「代码改动」里点开文件，点「撤销这个文件的改动」 |
+| 添加或移除项目 | 点顶部的项目名，见下文 |
+| 把别的 App 里的图片、文件、网页发过来 | 在那个 App 里点「分享」，选 PocketReins。内容会先放进输入框，你点发送才会发出 |
+| 深色模式 | 「设置」→「外观」，默认跟随手机 |
 | 切换语言 | 在首页底部或「设置」里选「中文」或「English」，默认跟随手机 |
 | 省上下文 | 「功能」→「压缩上下文」，会用掉一些额度 |
 
@@ -93,7 +97,23 @@ sudo tailscale serve --bg 8766
 
 ![代码改动：文件列表、论文逐词对比和代码逐行对比](docs/images/changes.png)
 
-列出还没提交的改动和最近几次提交，点开文件看具体改了什么。论文和文档默认逐词对比，代码默认逐行对比，可以切换。这里只能看，不会改动项目。
+列出还没提交的改动和最近几次提交，点开文件看具体改了什么。论文和文档默认逐词对比，代码默认逐行对比，可以切换。
+
+![深色模式下的回复、代码改动和撤销确认](docs/images/undo.png)
+
+- **撤销**：文件会回到上次提交时的样子，也包括你自己还没提交的修改。撤销前的内容会备份 30 天（每个项目最多 50 份），可以在「撤销过的改动」里找回。Agent 正在这个项目里工作时不能撤销。
+- **没有用 git 的项目**：点「开始记录改动」，确认后会建立 git 记录，把现在的样子作为起点。只记录代码和文字，图片、PDF、数据、超过 1 MB 的文件和名称像密码的文件不记录，也不能撤销。记录只留在电脑上。
+- **里面还有 git 文件夹的项目**：会直接打开那个文件夹的改动，有多个时可以选。
+
+**添加项目**
+
+先在电脑上指定可以从哪个目录添加，只需要一次：
+
+```bash
+./pocketreins service install --allow ~/Projects
+```
+
+之后点顶部的项目名，再点「添加项目」，就能选这个目录里的文件夹。看不到隐藏文件夹和其他位置的文件夹，也不能指定整个主目录。不在后台运行时，把 `--allow ~/Projects` 加在 `./pocketreins app` 后面。移除项目只是从手机上移除，文件和对话都会保留。
 
 **通知**
 
@@ -159,6 +179,7 @@ App 在后台时会保持连接，任务结束、需要你确认或圆桌讨论�
 | `./pocketreins service status` | 查看是否在运行，有没有任务 |
 | `./pocketreins service restart` | 等任务结束后重启。`stop`、`start`、`logs`、`uninstall` 分别是停止、启动、看日志和取消后台运行 |
 | `--project 目录` | 允许手机使用的目录，可以写多个，会替换上次的列表 |
+| `--allow 目录` | 允许从手机添加这个目录里的项目，`--allow none` 取消。`app` 和 `service install` 都可以用 |
 | `--pair` | 撤销旧手机，重新配对 |
 | `--unpair` | 撤销手机的授权并退出 |
 | `--login` / `./pocketreins wechat --logout` | 登录微信 / 删除微信登录信息 |
@@ -211,7 +232,7 @@ App 在后台时会保持连接，任务结束、需要你确认或圆桌讨论�
 
 **安全**
 
-- 能操作你手机的人，就能操作你允许的项目。手机丢失时，先停止电脑端，再运行 `./pocketreins app --unpair`。用过微信的话，再运行 `./pocketreins wechat --logout`，并在微信里删除机器人。
+- 能操作你手机的人，就能操作你允许的项目，用了 `--allow` 时还包括那个目录里的其他项目。手机丢失时，先停止电脑端，再运行 `./pocketreins app --unpair`。用过微信的话，再运行 `./pocketreins wechat --logout`，并在微信里删除机器人。
 - 不要对 8766 端口使用 `tailscale funnel`，那会把入口公开到互联网。PocketReins 检测到时会拒绝启动。
 - 已在电脑上预先允许的操作不会再问你。「只分析」等模式由 Agent 自己执行，不等于系统级隔离。
 - 加密使用标准算法，但没有经过独立的安全审计。
@@ -226,10 +247,10 @@ App 在后台时会保持连接，任务结束、需要你确认或圆桌讨论�
 **使用限制**
 
 - 有些手机的省电功能仍会关闭后台的 App。收不到通知时，请在系统设置里允许 PocketReins 在后台运行。从最近任务里划掉 App 后也不会再弹通知。电脑上的任务不受影响，需要更可靠的提醒时，请登录微信。
-- 后台运行时，修改项目列表或重新配对要先运行 `./pocketreins service stop`，再用 `./pocketreins app --project …` 或 `--pair` 启动一次，按 Ctrl+C 后运行 `./pocketreins service start`。换了代理或 Node.js 的位置后，重新运行一次 `./pocketreins service install`。
+- 后台运行时，重新配对或用 `--project` 重设项目列表，要先运行 `./pocketreins service stop`，再用 `./pocketreins app --project …` 或 `--pair` 启动一次，按 Ctrl+C 后运行 `./pocketreins service start`。换了代理或 Node.js 的位置后，重新运行一次 `./pocketreins service install`。
 - Antigravity 用的是命令行的对话库，看不到桌面版里的对话。
 - 不要在电脑和手机上同时往同一个会话发消息。
-- 停止任务不会撤回已经写入的改动，重要项目请先用 git 提交。
+- 停止任务不会撤回已经写入的改动。可以在「代码改动」里逐个文件撤销，重要项目请先用 git 提交。
 - Tailscale 会占用安卓的 VPN 位置，不能和其他 VPN 或代理 App 同时开。
 
 **`tailscale up` 一直没有反应？** 电脑上的 Clash 类代理开了虚拟网卡（TUN）时会这样。在 `/etc/default/tailscaled` 末尾加一行 `HTTPS_PROXY=http://127.0.0.1:7890`（换成你的代理端口），再运行 `sudo systemctl restart tailscaled` 后重试。

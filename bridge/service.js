@@ -6,6 +6,7 @@ import {createConnection} from 'node:net'
 import {homedir,userInfo} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {allowed} from './app/projects.js'
 import {setup,statusFile} from './service-state.js'
 
 // The name and the folder can be changed for tests only.
@@ -16,6 +17,7 @@ const main=join(root,'bridge','wechat','main.js')
 const help=`PocketReins · 后台运行
 
   ./pocketreins service install     安装并启动，以后登录电脑时自动启动
+  --allow ~/Projects                安装时加上，允许从手机添加这个目录里的项目。--allow none 取消
   ./pocketreins service status      查看是否在运行，有没有任务
   ./pocketreins service restart     等任务结束后重启。加 --now 立即重启
   ./pocketreins service stop        停止，下次登录时仍会启动
@@ -85,6 +87,12 @@ WantedBy=default.target
 }
 async function install(args) {
   const port=Number(args.port||8766)
+  let allow=[]
+  if (args.allow.length) {
+    // Written out in full: the service starts in another folder.
+    try {allow=allowed(args.allow)} catch(e) {fail(e.message)}
+    allow=(allow.length?allow:['none']).flatMap(d=>['--allow',d])
+  }
   const old=existsSync(file) && show().ActiveState==='active'
   if (!old && await used(port)) fail(`PocketReins 正在终端里运行（端口 ${port} 已被占用）。\n请等任务结束，在那个终端按 Ctrl+C 停止，再运行这条命令。`)
   if (!old) {
@@ -98,7 +106,7 @@ async function install(args) {
   if (homedir()!==userInfo().homedir) env.HOME=homedir()
   mkdirSync(folder,{recursive:true})
   // Proxy addresses may contain a password.
-  writeFileSync(file,unitText({node:process.execPath,script:main,args:args.port?['--port',args.port]:[],env,cwd:root}),{mode:0o600})
+  writeFileSync(file,unitText({node:process.execPath,script:main,args:[...(args.port?['--port',args.port]:[]),...allow],env,cwd:root}),{mode:0o600})
   must('daemon-reload')
   if (!process.env.CONNECT_SERVICE_DIR) must('enable',unit)
   if (old) return restart(false)
@@ -128,9 +136,10 @@ async function restart(now) {
 }
 async function run([command,...rest]) {
   if (process.platform!=='linux' || spawnSync('systemctl',['--version']).error) fail('后台运行需要带 systemd 的 Linux。其他系统请继续用 ./pocketreins app')
-  const known=new Set(['--now','-f','--port']),flags=rest.filter(a=>a.startsWith('-')),port=rest[rest.indexOf('--port')+1]
+  const known=new Set(['--now','-f','--port','--allow']),flags=rest.filter(a=>a.startsWith('-')),port=rest[rest.indexOf('--port')+1]
   if (flags.some(f=>!known.has(f))) fail('不认识的参数。\n\n'+help)
-  if (command==='install') return install({port:flags.includes('--port')?port:''})
+  if (flags.includes('--allow') && !(rest[rest.lastIndexOf('--allow')+1]||'-').match(/^[^-]/)) fail('--allow 后面请写目录，例如 --allow ~/Projects')
+  if (command==='install') return install({port:flags.includes('--port')?port:'',allow:rest.filter((_,i)=>rest[i-1]==='--allow')})
   if (!command || ['help','-h','--help'].includes(command)) return console.log(help)
   if (!['status','restart','stop','start','logs','uninstall'].includes(command)) fail(help)
   if (!existsSync(file)) fail('还没有安装后台服务，请先运行 ./pocketreins service install')

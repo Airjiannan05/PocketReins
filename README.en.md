@@ -19,7 +19,7 @@ PocketReins lets you run [Codex](https://developers.openai.com/codex/) and Antig
 
 **You need**
 
-- A Linux computer with Node.js 22.15 or later, signed in to `codex` or to `agy` 1.6.4 or later (included with the Antigravity desktop app).
+- A Linux computer with Node.js 22.16 or later, signed in to `codex` or to `agy` 1.6.4 or later (included with the Antigravity desktop app).
 - A phone with Android 9 or later. There is no iPhone app, but you can use [WeChat](#wechat-only).
 
 **1. Install dependencies**
@@ -79,6 +79,10 @@ You can then close the terminal. It starts whenever you log in to the computer.
 | See progress, history and usage | Tap **Tools** |
 | See which lines an agent changed | Tap **Changes** below the reply, or **Tools → Changes**. The project needs git |
 | Let both agents discuss | Tap **Table** next to the input box, see below |
+| Undo the changes to a file | Open the file under **Changes** and tap **Undo changes to this file** |
+| Add or remove projects | Tap the project name at the top, see below |
+| Send pictures, files or web pages from other apps | Tap **Share** there and choose PocketReins. It goes into the input box first, and you decide when to send it |
+| Dark mode | **Settings → Appearance**. Follows your phone by default |
 | Change the language | Choose 中文 or English on the first screen or in Settings |
 | Free up context | **Tools → Compact**. This uses some quota |
 
@@ -95,7 +99,23 @@ You can then close the terminal. It starts whenever you log in to the computer.
 
 ![Changes: the list of files, a paper compared by word and code compared by line](docs/images/changes.png)
 
-Lists what is not committed yet and the last few commits. Tap a file to see what changed. Papers and documents are compared by word, code by line, and you can switch. This only shows changes and never touches the project.
+Lists what is not committed yet and the last few commits. Tap a file to see what changed. Papers and documents are compared by word, code by line, and you can switch.
+
+![An answer, the changes and the question before undoing them, in dark mode](docs/images/undo.png)
+
+- **Undo**: the file goes back to the last commit, which includes changes of your own that you have not committed. What was there before is kept for 30 days (up to 50 per project), and you can get it back under **Undone changes**. You cannot undo while an agent is working in the project.
+- **Projects without git**: tap **Start tracking changes**. After you confirm, this sets up git with the current state as the starting point. Only code and text are tracked. Pictures, PDFs, data, files over 1 MB and files named like passwords are not, and cannot be undone. The record stays on your computer.
+- **Projects with git folders inside**: the changes of that folder open directly. If there are several, you can choose.
+
+**Adding projects**
+
+First choose on the computer where projects may come from. You need to do this only once:
+
+```bash
+./pocketreins service install --allow ~/Projects
+```
+
+Then tap the project name at the top and **Add a project** to choose a folder in there. Hidden folders and folders elsewhere are not shown, and you cannot allow your whole home folder. If you do not use the background service, add `--allow ~/Projects` to `./pocketreins app` instead. Removing a project only takes it off the list. Files and conversations stay.
 
 **Notifications**
 
@@ -158,6 +178,7 @@ Scan the code in the terminal with WeChat, then send the bot `/menu` or a task. 
 | --- | --- |
 | `./pocketreins app` | Start the app side, plus WeChat if signed in. Do not run `./pocketreins wechat` at the same time. The old `./connect` command still works |
 | `--project folder` | A folder the phone may use. Repeat for more. Replaces the previous list |
+| `--allow folder` | Lets the phone add projects from this folder. `--allow none` takes that back. Works with `app` and `service install` |
 | `--pair` | Revoke the old phone and pair again |
 | `--unpair` | Revoke the phone and exit |
 | `./pocketreins service install` | Run in the background and start at login. Needs Linux with systemd |
@@ -213,7 +234,7 @@ Both use one JSON-RPC message per line. Antigravity speaks the [Agent Client Pro
 
 **Security**
 
-- Anyone who can use your phone can work on the projects you allowed. If you lose it, stop the computer side and run `./pocketreins app --unpair`. If you used WeChat, also run `./pocketreins wechat --logout` and delete the bot in WeChat.
+- Anyone who can use your phone can work on the projects you allowed. With `--allow`, that includes the other projects in that folder. If you lose it, stop the computer side and run `./pocketreins app --unpair`. If you used WeChat, also run `./pocketreins wechat --logout` and delete the bot in WeChat.
 - Do not use `tailscale funnel` on port 8766. It would open the entry to the internet, and PocketReins refuses to start when it detects this.
 - Actions you already allowed on the computer are not asked again. Modes such as "analyze only" are enforced by the agent and are not system-level isolation.
 - The encryption uses standard algorithms, but it has not had an independent security audit.
@@ -228,10 +249,10 @@ Both use one JSON-RPC message per line. Antigravity speaks the [Agent Client Pro
 **Limits**
 
 - The battery savers of some phones still close apps in the background. If you miss notifications, allow background activity for PocketReins in the system settings. Swiping the app away also ends its notifications. Tasks on the computer carry on. For more dependable reminders, sign in to WeChat.
-- To change the projects or pair again while it runs in the background, run `./pocketreins service stop`, start once with `./pocketreins app --project …` or `--pair`, press Ctrl+C and run `./pocketreins service start`. After changing your proxy or the location of Node.js, run `./pocketreins service install` again.
+- To pair again or set the whole list with `--project` while it runs in the background, run `./pocketreins service stop`, start once with `./pocketreins app --project …` or `--pair`, press Ctrl+C and run `./pocketreins service start`. After changing your proxy or the location of Node.js, run `./pocketreins service install` again.
 - Antigravity uses the command-line conversation store, so conversations from the desktop app do not appear.
 - Do not send messages to the same session from the computer and the phone at the same time.
-- Stopping a task does not undo changes already written. Commit important projects to git first.
+- Stopping a task does not undo changes already written. You can undo them file by file under **Changes**. Commit important projects to git first.
 - Tailscale takes the VPN slot on Android, so it cannot run together with another VPN or proxy app.
 
 **`tailscale up` hangs?** This happens when a Clash-type proxy on the computer uses a virtual network adapter (TUN). Add the line `HTTPS_PROXY=http://127.0.0.1:7890` (with your proxy's port) to the end of `/etc/default/tailscaled`, run `sudo systemctl restart tailscaled` and try again.

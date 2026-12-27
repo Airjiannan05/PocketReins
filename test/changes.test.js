@@ -16,7 +16,7 @@ const text=(d,k)=>d.hunks.flatMap(h=>h.lines).flat().filter(p=>p[0]===k).map(p=>
 
 test('a project without git says so',async()=>{
   const t=setup()
-  assert.deepEqual(await t.call('changes'),{git:false})
+  assert.deepEqual(await t.call('changes'),{git:false,inner:[],undone:0})
   await t.close()
 })
 test('changes before the first commit, and after it',async()=>{

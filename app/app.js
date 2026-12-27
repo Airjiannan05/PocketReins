@@ -122,7 +122,8 @@ function update(s) {
   state=s
   const moved=place()!==s.view.agent+':'+s.view.dir
   view=s.view
-  if (moved) input.value=drafts[place()]||''
+  // Text that was shared before the first contact stays.
+  if (moved) input.value=drafts[place()]||(before?'':input.value)
   if (s.turns) {
     turns=s.turns
     drawFeed(moved || before?.session!==s.session)
@@ -411,7 +412,7 @@ function tray(box,changed) {
     async upload(a) {
       try {
         // Picking a file sends the app to the background for a moment.
-        for (let i=0;i<50 && !link.online;i++) await new Promise(r=>setTimeout(r,300))
+        for (let i=0;i<100 && !link.online;i++) await new Promise(r=>setTimeout(r,300))
         while (a.sent<a.size) {
           const data=encode(new Uint8Array(await a.file.slice(a.sent,a.sent+piece).arrayBuffer()))
           if (!t.list.includes(a)) return
@@ -453,6 +454,27 @@ for (const id of ['pickImage','pickFile']) $(id).onchange=e=>{
   e.target.value=''
 }
 $('attach').onclick=attached.pick
+// Shared from another app. It only lands in the composer: nothing is sent before the user says so.
+window.received=async()=>{
+  let r
+  try {r=JSON.parse(native?.shared?.()||'null')} catch {}
+  if (!r || !r.text && !r.files.length) return
+  if (!saved?.key || !saved.host) return toast(say`请先连接电脑，再从其他 App 分享`)
+  closeSheet()
+  if (table.open) table.show(false)
+  if (r.text) write(r.text.slice(0,20000))
+  const files=[]
+  for (const f of r.files) {
+    if (f.size>50*1048576) {toast(say`${f.name} 为空或超过 50 MB`);continue}
+    try {
+      const answer=await fetch('shared/'+f.id)
+      if (!answer.ok) throw 0
+      files.push(new File([await answer.blob()],f.name,{type:f.type}))
+    } catch {toast(say`无法读取分享的文件 ${f.name}`)}
+  }
+  attached.add(files)
+  if (files.length || r.text) toast(say`已放进输入框，请核对项目后发送`)
+}
 
 // ---- composer ----
 function controls() {
@@ -520,9 +542,42 @@ table=roundTable({$,el,button,option,sheet,closeSheet,load,markdown,chip,ask,toa
     input.focus()
   }})
 $('round').onclick=()=>table.show(true)
+const projectNote=()=>el('p','',say`要从手机添加项目，先在电脑上运行一次 ./pocketreins service install --allow ~/Projects，把 ~/Projects 换成放项目的目录。`)
 $('project').onclick=()=>{
-  if (state) sheet(say`项目`,...state.projects.map(p=>option(p.name,p.path,p.dir===view.dir,()=>go({dir:p.dir,agent:view.agent}))),
-    el('p','',say`要增加项目，请在电脑上停止程序，再用 --project 加上目录重新启动。`))
+  if (!state) return
+  sheet(say`项目`,...state.projects.map(p=>option(p.name,p.path,p.dir===view.dir,()=>go({dir:p.dir,agent:view.agent}))),
+    state.adds?button(say`添加项目`,'quiet',()=>showFolders()):projectNote(),
+    ...(state.projects.length>1?[button(say`移除项目`,'plain',showRemove)]:[]))
+}
+// Folders on the computer from which projects may be added.
+function showFolders(path='') {
+  load(say`添加项目`,say`正在读取…`,'folders',{path},r=>{
+    const nodes=[]
+    if (r.path) nodes.push(el('p','path',r.path))
+    if (r.can) nodes.push(button(say`添加「${r.name}」`,'primary',async()=>{
+      const added=await ask('project-add',{dir:r.path})
+      if (!added) return
+      toast(say`已添加 ${r.name}`)
+      go({dir:added.dir,agent:view.agent})
+    }))
+    else if (r.added) nodes.push(el('p','',say`这个目录已经在项目列表里。`))
+    if (r.entries.length) nodes.push(el('h3','',r.can||r.added?say`或选择里面的文件夹`:say`选择文件夹`),
+      ...r.entries.map(e=>option('📁 '+e.name,[e.added && say`已添加`,e.git && 'git'].filter(Boolean).join(' · '),false,()=>showFolders(e.dir))))
+    else if (!r.can) nodes.push(el('p','',say`这里没有可以添加的文件夹。`))
+    if (r.hidden) nodes.push(el('p','',say`还有 ${r.hidden} 项没有显示。`))
+    if (r.up!==null) nodes.push(button(say`返回上一级`,'plain',()=>showFolders(r.up)))
+    return nodes
+  })
+}
+function showRemove() {
+  sheet(say`移除哪个项目？`,...state.projects.map(p=>option(p.name,p.path,false,()=>sheet(say`移除「${p.name}」？`,
+    el('p','',say`只是从手机上移除，电脑上的文件和对话都会保留。`),
+    ...(state.adds?[]:[el('p','note',say`现在不能从手机添加项目，移除后要在电脑上才能加回来。`)]),
+    button(say`确认移除`,'danger',async()=>{
+      if (!await ask('project-remove',{dir:p.dir})) return
+      closeSheet()
+      toast(say`已移除 ${p.name}`)
+    }),button(say`取消`,'quiet',closeSheet)))))
 }
 $('mode').onclick=()=>{
   if (!state) return
@@ -681,7 +736,7 @@ function showFiles(path='') {
       e.dir?showFiles(r.path+'/'+e.name):showFile(r.path+'/'+e.name,r.path))))
     if (!r.entries.length) nodes.push(el('p','',say`这个目录里没有可显示的文件。`))
     if (r.hidden) nodes.push(el('p','',say`还有 ${r.hidden} 项没有显示。`))
-    if (!inner.length) nodes.push(el('p','',say`没有看到想要的项目？在电脑上停止程序，再用 --project 加上它的目录重新启动。`))
+    if (!inner.length) nodes.push(button(say`没有看到想要的项目？`,'plain',()=>$('project').click()))
     return nodes
   })
 }
@@ -703,32 +758,77 @@ const amount=f=>{
   else if (f.add!==undefined) box.append(el('b','add','+'+f.add),' ',el('b','del','−'+f.del))
   return box
 }
-function showChanges(rev='') {
-  load(say`代码改动`,say`正在读取…`,'changes',{rev},r=>{
-    if (!r.git) return [el('p','',say`这个项目没有用 git 管理，所以看不到改动。可以让 Agent 运行 git init 并提交一次，之后的改动就会显示在这里。`)]
-    const commit=r.rev && r.commits.find(c=>c.id===r.rev),nodes=[]
-    if (r.rev) nodes.push(button(say`返回还没提交的改动`,'quiet',()=>showChanges()),el('p','',commit?commit.title+' · '+ago(commit.time):r.rev.slice(0,8)))
+// `at.repo` is a folder with a git of its own, inside of a project that only wraps such folders (`at.all`).
+function showChanges(rev='',at={}) {
+  load(say`代码改动`,say`正在读取…`,'changes',{rev,repo:at.repo},r=>{
+    const nodes=[],picks=list=>{
+      const box=el('div','picks')
+      box.append(...list.map(repo=>button(repo,repo===at.repo?'on':'',()=>showChanges('',{repo,all:list}))))
+      return box
+    }
+    if (!r.git) {
+      if (r.inner.length===1) return setTimeout(()=>showChanges('',{repo:r.inner[0],all:r.inner})),[el('p','',say`正在读取…`)]
+      if (r.inner.length) nodes.push(el('p','',say`这些文件夹各自用 git 管理，选一个查看：`),picks(r.inner))
+      else nodes.push(el('p','',say`这个项目没有用 git 管理，所以看不到改动，也不能撤销。`))
+      return [...nodes,button(say`开始记录改动`,r.inner.length?'quiet':'primary',showTrack)]
+    }
+    const commit=r.rev && r.commits.find(c=>c.id===r.rev)
+    if (at.repo) nodes.push(picks(at.all))
+    if (r.rev) nodes.push(button(say`返回还没提交的改动`,'quiet',()=>showChanges('',at)),el('p','',commit?commit.title+' · '+ago(commit.time):r.rev.slice(0,8)))
     if (r.total) {
       const sum=row(say`${r.total} 个文件`,'')
       sum.lastChild.replaceWith(amount(r))
       nodes.push(...(r.rev?[]:[el('h3','',r.branch?say`还没提交 · 分支 ${r.branch}`:say`还没提交`)]),sum,...r.files.map(f=>{
-        const at=f.path.lastIndexOf('/'),b=option(f.path.slice(at+1),[tr(kinds[f.kind]||'已修改'),f.path.slice(0,Math.max(0,at))].filter(Boolean).join(' · '),false,()=>showDiff(f,r.rev))
+        const cut=f.path.lastIndexOf('/'),b=option(f.path.slice(cut+1),[tr(kinds[f.kind]||'已修改'),f.path.slice(0,Math.max(0,cut))].filter(Boolean).join(' · '),false,()=>showDiff(f,r.rev,undefined,at))
         b.classList.add('changed')
         b.append(amount(f))
         return b
       }))
       if (r.total>r.files.length) nodes.push(el('p','',say`只显示前 ${r.files.length} 个文件。`))
     } else nodes.push(el('p','',r.rev?say`这次提交没有改动这个项目的文件。`:say`没有还没提交的改动。`))
-    if (!r.rev && r.commits.length) nodes.push(el('h3','',say`最近的提交`),...r.commits.map(c=>option(c.title,ago(c.time),false,()=>showChanges(c.id))))
+    if (!r.rev && r.undone) nodes.push(button(say`撤销过的改动（${r.undone}）`,'quiet',()=>showUndone(at)))
+    if (!r.rev && r.commits.length) nodes.push(el('h3','',say`最近的提交`),...r.commits.map(c=>option(c.title,ago(c.time),false,()=>showChanges(c.id,at))))
     return nodes
   })
 }
-function showDiff(f,rev,words) {
-  load(f.path.split('/').pop(),say`正在读取…`,'diff',{path:f.path,rev,words},d=>{
+function showTrack() {
+  load(say`开始记录改动？`,say`正在查看这个项目…`,'track',{},r=>[
+    el('p','',say`会在这个项目里建立 git 记录，把现在的样子作为起点。之后就能看到每个文件改了什么，也能撤销。`),
+    row(say`记录的文件`,say`${r.files} 个 · ${megabytes(r.size)}`),
+    el('p','',say`只记录代码和文字。图片、PDF、数据、超过 1 MB 的文件和密码类文件不记录，也不能撤销。记录只留在电脑上，不会上传。`),
+    ...(r.inner?[el('p','',say`里面有 ${r.inner} 个文件夹已经各自用 git 管理，不会重复记录。`)]:[]),
+    button(say`开始记录`,'primary',async()=>{
+      sheet(say`开始记录改动`,el('p','',say`正在记录…`))
+      if (!await ask('track',{start:true})) return closeSheet()
+      toast(say`已开始记录`)
+      showChanges()
+    }),button(say`取消`,'quiet',closeSheet)])
+}
+const undoNote={N:'这是新文件，撤销后会从项目里移走。',A:'这是新文件，撤销后会从项目里移走。',D:'这个文件被删除了，撤销后会恢复。'}
+function showRevert(f,d,at) {
+  sheet(say`撤销这个文件的改动？`,el('p','path',d.path),el('p','',tr(undoNote[f.kind]||'文件会恢复成上次提交时的样子，包括你自己还没提交的修改。')),
+    el('p','',say`现在的内容会备份 30 天，可以在「撤销过的改动」里找回。`),
+    button(say`确认撤销`,'danger',async()=>{
+      if (!await ask('revert',{path:f.path,stamp:d.stamp,repo:at.repo})) return
+      toast(say`已撤销 ${f.path.split('/').pop()}`)
+      showChanges('',at)
+    }),button(say`取消`,'quiet',()=>showDiff(f,'',undefined,at)))
+}
+function showUndone(at) {
+  load(say`撤销过的改动`,say`正在读取…`,'undone',{repo:at.repo},r=>[...(r.list.length?r.list.map(e=>option(e.path.split('/').pop(),[ago(e.time),e.path.split('/').slice(0,-1).join('/')].filter(Boolean).join(' · '),false,()=>
+    sheet(say`找回这份改动？`,el('p','path',e.path),el('p','',e.was==='gone'?say`撤销前这个文件是删除状态，找回后会再次删除。`:say`文件会换成撤销前的内容。如果之后又改过，现在的内容也会先备份。`),
+      button(say`确认找回`,'primary',async()=>{
+        if (!await ask('redo',{undone:e.id,repo:at.repo})) return
+        toast(say`已找回 ${e.path.split('/').pop()}`)
+        showChanges('',at)
+      }),button(say`取消`,'quiet',()=>showUndone(at))))):[el('p','',say`没有撤销过的改动。`)]),button(say`返回`,'plain',()=>showChanges('',at))])
+}
+function showDiff(f,rev,words,at={}) {
+  load(f.path.split('/').pop(),say`正在读取…`,'diff',{path:f.path,rev,words,repo:at.repo},d=>{
     const nodes=[el('p','path',d.path)]
     if (d.hunks.length) {
       const picks=el('div','picks'),box=el('div','diff'+(d.prose?' prose':''))
-      picks.append(button(say`逐词对比`,d.words?'on':'',()=>showDiff(f,rev,true)),button(say`逐行对比`,d.words?'':'on',()=>showDiff(f,rev,false)))
+      picks.append(button(say`逐词对比`,d.words?'on':'',()=>showDiff(f,rev,true,at)),button(say`逐行对比`,d.words?'':'on',()=>showDiff(f,rev,false,at)))
       for (const h of d.hunks) {
         box.append(el('div','at',say`第 ${h.at} 行`+(h.title?' · '+h.title:'')))
         for (const l of h.lines) {
@@ -744,7 +844,8 @@ function showDiff(f,rev,words) {
     const open=isImage(d.path)||isText(d.path)
     if (f.kind!=='D' && !rev && open) nodes.push(button(say`查看整个文件`,'quiet',()=>preview(d.full)))
     if (!rev) nodes.push(button(say`在消息里提到它`,'quiet',()=>{closeSheet();write(d.full+' ')}))
-    nodes.push(button(say`返回`,'plain',()=>showChanges(rev)))
+    if (!rev && d.stamp!=='dir') nodes.push(button(say`撤销这个文件的改动`,'danger',()=>showRevert(f,d,at)))
+    nodes.push(button(say`返回`,'plain',()=>showChanges(rev,at)))
     return nodes
   })
 }
@@ -796,7 +897,14 @@ $('settings').onclick=()=>{
     row(say`微信提醒`,state?state.wechat?say`已开启，App 不在前台时提醒`:say`电脑端未登录微信`:say`未知`)]
   const spoken=row(say`语言`,'')
   spoken.lastChild.replaceWith(drawLanguages(el('div','langs')))
-  nodes.push(spoken,row(say`版本`,say`App ${mine.name||say`未知`} · 电脑端 ${state?.version||say`未知`}`))
+  const look=row(say`外观`,''),looks=el('div','langs')
+  const drawLooks=()=>looks.replaceChildren(...[['auto',say`自动`],['light',say`浅色`],['dark',say`深色`]].map(([id,name])=>button(name,window.theme.choice()===id?'on':'',()=>{
+    window.theme.set(id)
+    drawLooks()
+  })))
+  drawLooks()
+  look.lastChild.replaceWith(looks)
+  nodes.push(spoken,look,row(say`版本`,say`App ${mine.name||say`未知`} · 电脑端 ${state?.version||say`未知`}`))
   if (newer()) nodes.push(button(say`更新 App 到 ${newer().version}`,'primary',()=>$('update').click()))
   if (native && !native.notificationsEnabled()) nodes.push(button(say`开启系统通知`,'quiet',()=>{native.requestNotifications();closeSheet()}))
   if (native?.keeps && native.notificationsEnabled()) {
@@ -904,6 +1012,7 @@ document.addEventListener('visibilitychange',()=>{
     link.wake?.()
     native?.seen?.()
     window.noticesAllowed()
+    window.theme.draw()
   } else {
     if (stream) closeSheet()
     // Tells the computer that reminders should go to WeChat again.
@@ -920,3 +1029,4 @@ if (saved?.host && saved.key) {
   feed.replaceChildren(waiting())
   link.start(saved)
 } else if (saved) $('old').hidden=false
+window.received()

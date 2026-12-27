@@ -1,6 +1,6 @@
-// What changed in a project, read from git. Never writes there, and runs no hooks and no external programs of a diff.
+// What changed in a project, read from git. This file never writes there, and runs no hooks and no external programs of a diff.
 import {execFile} from 'node:child_process'
-import {closeSync,copyFileSync,mkdtempSync,openSync,readSync,rmSync,statSync,utimesSync} from 'node:fs'
+import {closeSync,copyFileSync,existsSync,lstatSync,mkdtempSync,openSync,readdirSync,readSync,rmSync,statSync,utimesSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {isAbsolute,join,resolve} from 'node:path'
 
@@ -13,23 +13,26 @@ const env=()=>{
   return e
 }
 // Resolves to {code,out,cut}. A missing git or an endless run is an error.
-const git=(dir,args,index)=>new Promise((resolve,reject)=>{
-  execFile('git',['--no-pager','--literal-pathspecs','-c','core.fsmonitor=false','-c','core.hooksPath=/dev/null','-c','core.quotePath=false',...args],
-    {cwd:dir,env:{...env(),...(index?{GIT_INDEX_FILE:index}:{})},timeout:15000,maxBuffer:4_000_000,encoding:'utf8'},(e,out)=>{
-      if (e?.code==='ENOENT') return reject(Error('电脑上没有安装 git，无法比较改动'))
+export const git=(dir,args,index,{input,most=4_000_000,wait=15000}={})=>new Promise((resolve,reject)=>{
+  const child=execFile('git',['--no-pager','--literal-pathspecs','-c','core.fsmonitor=false','-c','core.hooksPath=/dev/null','-c','core.quotePath=false',...args],
+    {cwd:dir,env:{...env(),...(index?{GIT_INDEX_FILE:index}:{})},timeout:wait,maxBuffer:most,encoding:'utf8'},(e,out)=>{
+      if (e?.code==='ENOENT') return reject(Error(existsSync(dir)?'电脑上没有安装 git，无法比较改动':'项目目录已不存在'))
       if (e?.code==='ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return resolve({code:0,out,cut:true})
       if (e?.killed) return reject(Error('项目太大，读取改动超时'))
       resolve({code:e?e.code:0,out})
     })
+  // Without this a git that ends early would end this program as well.
+  child.stdin?.on('error',()=>{})
+  child.stdin?.end(input||'')
 })
-const need=async(dir,args,index)=>{
+export const need=async(dir,args,index)=>{
   const r=await git(dir,args,index)
   if (r.code) throw Error('git 无法读取这个项目的改动')
   return r
 }
 // Comparing refreshes the index of a project, even without being asked to. That happens in a copy,
 // so that it never gets in the way of an agent that is using git at the same moment.
-async function apart(dir,work) {
+export async function apart(dir,work) {
   const from=resolve(dir,(await need(dir,['rev-parse','--git-path','index'])).out.replace(/\n$/,'')),box=mkdtempSync(join(tmpdir(),'connect-git-'))
   try {
     try {
@@ -41,10 +44,20 @@ async function apart(dir,work) {
     return await work(join(box,'index'))
   } finally {rmSync(box,{recursive:true,force:true})}
 }
-const plain=['--no-ext-diff','--no-textconv','--no-color','--no-renames','--relative']
+export const plain=['--no-ext-diff','--no-textconv','--no-color','--no-renames','--relative']
 
+export function valid(path) {
+  if (typeof path!=='string' || !path || isAbsolute(path) || path.includes('\0') || path.split('/').some(n=>n==='..' || n==='.git')) throw Error('文件路径无效')
+}
+// Changes whenever the file does. Empty for a missing file.
+export function mark(path) {
+  try {
+    const s=lstatSync(path)
+    return s.isDirectory()?'dir':`${s.size}-${s.mtimeMs}-${s.ino}`
+  } catch {return ''}
+}
 // The two sides to compare. Without a commit chosen: everything not committed yet.
-async function sides(dir,rev) {
+export async function sides(dir,rev) {
   const none=async()=>(await need(dir,['hash-object','-t','tree','/dev/null'])).out.trim()
   const find=async name=>{
     const r=await git(dir,['rev-parse','--verify','-q',name])
@@ -69,9 +82,24 @@ function start(path,n) {
   } finally {closeSync(fd)}
 }
 
+// Folders with a git of their own, for a project that only wraps them. Links are not followed.
+function repositories(dir) {
+  const found=[],look=(at,depth)=>{
+    let list=[]
+    try {list=readdirSync(join(dir,at),{withFileTypes:true})} catch {}
+    for (const e of list) {
+      if (!e.isDirectory() || e.name.startsWith('.') || e.name==='node_modules' || found.length>=30) continue
+      const path=at?at+'/'+e.name:e.name
+      if (existsSync(join(dir,path,'.git'))) found.push(path)
+      else if (depth) look(path,depth-1)
+    }
+  }
+  look('',1)
+  return found.sort((a,b)=>a.localeCompare(b,'zh-CN',{numeric:true}))
+}
 export async function changes(dir,rev,sendable) {
   const inside=await git(dir,['rev-parse','--is-inside-work-tree'])
-  if (inside.code || inside.out.trim()!=='true') return {git:false}
+  if (inside.code || inside.out.trim()!=='true') return {git:false,inner:repositories(dir)}
   const which=await sides(dir,rev)
   const compare=(how,index)=>need(dir,['diff',...plain,how,'-z',...which,'--'],index)
   const [[counts,kinds],fresh,branch,log]=await Promise.all([
@@ -127,8 +155,8 @@ function parse(out,words) {
 }
 
 export async function diff(dir,{path,rev,words},sendable) {
-  if (typeof path!=='string' || !path || isAbsolute(path) || path.includes('\0') || path.split('/').includes('..')) throw Error('文件路径无效')
-  const which=await sides(dir,rev),byWord=typeof words==='boolean'?words:isProse(path),result={path,full:join(dir,path),words:byWord,prose:isProse(path)}
+  valid(path)
+  const which=await sides(dir,rev),byWord=typeof words==='boolean'?words:isProse(path),result={path,full:join(dir,path),words:byWord,prose:isProse(path),stamp:mark(join(dir,path))}
   const out=await apart(dir,index=>need(dir,['diff',...plain,...(byWord?['-U1','--word-diff=porcelain','--word-diff-regex=\\\\[A-Za-z@]+|[A-Za-z0-9_]+|[^[:space:]]']:['-U3']),...which,'--',path],index))
   let hunks
   if (!out.out && !which[1] && (await need(dir,['ls-files','-o','--exclude-standard','-z','--',path])).out) {

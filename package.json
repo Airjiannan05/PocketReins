@@ -1,16 +1,16 @@
 {
   "name": "pocketreins",
   "private": true,
-  "version": "2.6.0",
+  "version": "2.7.0",
   "license": "MIT",
   "type": "module",
   "engines": {
-    "node": ">=22.15"
+    "node": ">=22.16"
   },
   "scripts": {
     "start": "./pocketreins app",
     "test": "node --test test/*.test.js",
-    "test:app": "node --test test/app.test.js && node test/app-browser.js && node test/table-browser.js",
+    "test:app": "node --test test/app.test.js && node test/app-browser.js && node test/table-browser.js && node test/more-browser.js",
     "test:table": "node test/table-cli.js",
     "test:cli": "node test/wechat-cli.js codex",
     "test:cli:live": "node test/wechat-cli.js antigravity",

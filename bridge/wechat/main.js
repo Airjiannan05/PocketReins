@@ -12,6 +12,7 @@ import {Hub,poll} from './hub.js'
 import {bringBack,findAgents} from './sessions.js'
 import {createServer} from 'node:http'
 import {Desk} from '../app/desk.js'
+import {allowed} from '../app/projects.js'
 import {findRelease} from '../app/release.js'
 import {serveApp} from '../app/server.js'
 import {findHost} from '../app/tailscale.js'
@@ -26,13 +27,15 @@ function stop(reason,code=1) {
 let args
 try {
   args=parseArgs({options:{project:{type:'string',multiple:true},agent:{type:'string'},login:{type:'boolean'},
-    logout:{type:'boolean'},app:{type:'boolean'},pair:{type:'boolean'},unpair:{type:'boolean'},port:{type:'string',default:'8766'},check:{type:'boolean'},'show-ip':{type:'boolean'},help:{type:'boolean'}}}).values
+    logout:{type:'boolean'},app:{type:'boolean'},pair:{type:'boolean'},unpair:{type:'boolean'},port:{type:'string',default:'8766'},allow:{type:'string',multiple:true},check:{type:'boolean'},'show-ip':{type:'boolean'},help:{type:'boolean'}}}).values
 } catch(e) {stop(e.message)}
 if (args.help) {
   console.log(`PocketReins · 用手机操作电脑上的 Agent
 
   ./pocketreins app --project /项目A --project /项目B
                     通过 Tailscale 连接手机 App。已登录微信时，微信用来提醒
+  --allow ~/Projects
+                    允许从手机添加这个目录里的项目，可多次指定。--allow none 取消
   --pair            撤销旧手机，重新生成 App 配对码
   --unpair          撤销手机 App 的授权并退出
   --port 8766       本机监听端口
@@ -97,8 +100,16 @@ if (args.project) {
   if (!state.projects.includes(state.dir)) state.dir=state.projects[0]
 }
 if (!state.projects?.length) stop('请用 --project 指定允许从手机使用的项目目录',setup)
-const missing=state.projects.filter(p=>!statSync(p,{throwIfNoEntry:false})?.isDirectory())
-if (missing.length) stop('项目目录已不存在，请重新指定 --project: '+missing.join('、'))
+if (args.allow) {
+  try {state.allow=allowed(args.allow)} catch(e) {
+    // In the background nobody could answer, and the projects that are already there still work.
+    if (!service) stop(e.message)
+    console.log('⚠️ '+e.message)
+  }
+}
+// One folder that was moved must not keep the phone away from all others.
+const there=p=>!!statSync(p,{throwIfNoEntry:false})?.isDirectory(),missing=state.projects.filter(p=>!there(p))
+if (missing.length===state.projects.length) stop('项目目录已不存在，请重新指定 --project: '+missing.join('、'))
 const bins=await findAgents()
 if (!Object.keys(bins).length) stop('未找到可用的 codex 或 agy (1.6.4 以上)，请先安装并在电脑上登录')
 if (args.check) process.exit(0)
@@ -134,7 +145,8 @@ const log=text=>console.log(`${time()}  ${text}`)
 const api=state.token?new Ilink({token:state.token,base:state.base,agent}):null
 const hub=new Hub({api,state,save,bins,log,showIp:args['show-ip'],inbox:join(dirname(store.dir),'wechat-inbox')})
 console.log('PocketReins  ·  '+[args.app && 'App',api && '微信'].filter(Boolean).join(' + ')+'  ·  '+Object.keys(bins).join(' / '))
-for (const p of state.projects) console.log('允许的目录: '+p)
+for (const p of state.projects) console.log(there(p)?'允许的目录: '+p:'⚠️ 目录已不存在，暂时不可用: '+p)
+for (const p of state.allow||[]) console.log('可以从手机添加项目: '+p)
 console.log(service?'正在后台运行':'保持此终端运行。按 Ctrl+C 停止')
 const abort=new AbortController()
 let server,leave,background

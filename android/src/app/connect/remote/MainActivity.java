@@ -6,12 +6,15 @@ import android.content.*;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.os.Build;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
+import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
@@ -30,7 +33,9 @@ import java.io.OutputStream;
 import java.lang.ref.WeakReference;
 import java.security.KeyStore;
 import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.concurrent.ConcurrentHashMap;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -41,7 +46,12 @@ public final class MainActivity extends Activity {
     private static final String PAGE = ORIGIN + "/index.html";
     private static final String ALIAS = "connect.device.v1";
     private static WeakReference<MainActivity> current=new WeakReference<>(null);
+    private static final int LARGEST = 50*1024*1024;
+    /** Files shared from other apps, readable by the page under a number of their own. */
+    private final ConcurrentHashMap<String,Uri> shared=new ConcurrentHashMap<>();
+    private int sharedCount;
     private WebView web;
+    private FrameLayout root;
     private PermissionRequest pendingCamera;
     private NotificationManager notices;
     private ValueCallback<Uri[]> picking;
@@ -51,13 +61,9 @@ public final class MainActivity extends Activity {
     @Override protected void onCreate(Bundle bundle) {
         super.onCreate(bundle);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        int background = Color.rgb(247,248,252);
-        getWindow().setStatusBarColor(background);
-        getWindow().setNavigationBarColor(background);
-        getWindow().getDecorView().setSystemUiVisibility(
-            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(background);
+        // What was shared before must not arrive again when the system restores the app.
+        if (bundle!=null || (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)!=0) setIntent(new Intent());
+        root = new FrameLayout(this);
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
             root.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -70,7 +76,6 @@ public final class MainActivity extends Activity {
         notices = getSystemService(NotificationManager.class);
         prepareNotices(this);
         web = new WebView(this);
-        web.setBackgroundColor(background);
         web.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -87,6 +92,14 @@ public final class MainActivity extends Activity {
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request) {
                 String url = request.getUrl().toString();
+                if (url.startsWith(ORIGIN+"/shared/")) {
+                    Uri uri=shared.remove(url.substring(ORIGIN.length()+8));
+                    try {
+                        InputStream in=uri==null ? null : getContentResolver().openInputStream(uri);
+                        if (in!=null) return new WebResourceResponse("application/octet-stream",null,new Limited(in,LARGEST+1));
+                    } catch (Exception ignored) {}
+                    return new WebResourceResponse("text/plain","utf-8",404,"Not Found",null,new ByteArrayInputStream(new byte[0]));
+                }
                 if (url.startsWith(ORIGIN+"/")) {
                     String file = url.substring(ORIGIN.length()+1);
                     if (file.matches("[A-Za-z0-9._-]+\\.(js|css|html|svg|woff2)")) {
@@ -138,9 +151,57 @@ public final class MainActivity extends Activity {
         });
         web.addJavascriptInterface(new Device(),"ConnectNative");
         root.addView(web);
+        paint();
         setContentView(root);
         web.loadUrl(PAGE);
         current=new WeakReference<>(this);
+    }
+    /** Ends a stream early: how large a shared file is, only its app knows. */
+    private static final class Limited extends java.io.FilterInputStream {
+        private int left;
+        Limited(InputStream in,int most) {super(in);left=most;}
+        @Override public int read() throws IOException {
+            if (left<=0) return -1;
+            int b=super.read();
+            if (b>=0) left--;
+            return b;
+        }
+        @Override public int read(byte[] to,int at,int n) throws IOException {
+            if (left<=0) return -1;
+            int got=super.read(to,at,Math.min(n,left));
+            if (got>0) left-=got;
+            return got;
+        }
+    }
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (!isShare(intent)) return;
+        setIntent(intent);
+        web.evaluateJavascript("window.received && window.received()",null);
+    }
+    private static boolean isShare(Intent intent) {
+        return Intent.ACTION_SEND.equals(intent.getAction()) || Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction());
+    }
+    @Override public void onConfigurationChanged(Configuration now) {
+        super.onConfigurationChanged(now);
+        paint();
+        web.evaluateJavascript("window.theme && window.theme.draw()",null);
+    }
+    private boolean night() {
+        return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
+    }
+    /** The frame around the page and the system bars. The page draws itself. */
+    @SuppressWarnings("deprecation")
+    private void paint() {
+        String choice=getSharedPreferences("connect",MODE_PRIVATE).getString("theme","auto");
+        boolean dark="dark".equals(choice) || "auto".equals(choice) && night();
+        int background=dark ? Color.rgb(18,19,28) : Color.rgb(247,248,252);
+        getWindow().setStatusBarColor(background);
+        getWindow().setNavigationBarColor(background);
+        getWindow().getDecorView().setSystemUiVisibility(dark ? 0 :
+            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        root.setBackgroundColor(background);
+        web.setBackgroundColor(background);
     }
     /** Until the user chooses, the app follows the phone: Chinese on a Chinese phone, English on any other. */
     static String language(Context context) {
@@ -253,6 +314,65 @@ public final class MainActivity extends Activity {
             prefs.edit().putString("language",to).apply();
             prepareNotices(MainActivity.this);
             runOnUiThread(()->LinkService.refresh(MainActivity.this));
+        }
+        @JavascriptInterface public boolean night() {return MainActivity.this.night();}
+        @JavascriptInterface public String theme() {return prefs.getString("theme","auto");}
+        @JavascriptInterface public void setTheme(String to) {
+            if (!"auto".equals(to) && !"light".equals(to) && !"dark".equals(to)) return;
+            prefs.edit().putString("theme",to).apply();
+            runOnUiThread(MainActivity.this::paint);
+        }
+        /** What another app has just shared, once: text, and files that the page then reads by number. */
+        @JavascriptInterface public String shared() {
+            Intent intent;
+            synchronized (MainActivity.this) {
+                intent=getIntent();
+                if (intent==null || !isShare(intent)) return "";
+                setIntent(new Intent());
+            }
+            try {
+                org.json.JSONObject all=new org.json.JSONObject();
+                CharSequence text=intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+                String title=intent.getStringExtra(Intent.EXTRA_SUBJECT),said=text==null ? "" : text.toString();
+                // A browser shares the address as the text and the title of the page as the subject.
+                if (!said.isEmpty() && title!=null && !said.contains(title)) said=title+"\n"+said;
+                all.put("text",said);
+                ArrayList<Uri> uris=new ArrayList<>();
+                if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
+                    ArrayList<Uri> many=intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+                    if (many!=null) uris.addAll(many);
+                } else {
+                    Uri one=intent.getParcelableExtra(Intent.EXTRA_STREAM);
+                    if (one!=null) uris.add(one);
+                }
+                org.json.JSONArray files=new org.json.JSONArray();
+                shared.clear();
+                for (Uri uri : uris) {
+                    // Only documents handed over by a provider, never a path into this app's own storage.
+                    if (uri==null || !"content".equals(uri.getScheme()) || files.length()>10) continue;
+                    files.put(describe(uri));
+                }
+                return all.put("files",files).toString();
+            } catch (Exception e) {return "";}
+        }
+        private org.json.JSONObject describe(Uri uri) throws org.json.JSONException {
+            String name=null,type=null;
+            long size=0;
+            try (Cursor c=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE},null,null,null)) {
+                if (c!=null && c.moveToFirst()) {
+                    int n=c.getColumnIndex(OpenableColumns.DISPLAY_NAME),s=c.getColumnIndex(OpenableColumns.SIZE);
+                    if (n>=0) name=c.getString(n);
+                    if (s>=0 && !c.isNull(s)) size=c.getLong(s);
+                }
+            } catch (RuntimeException ignored) {}
+            try {type=getContentResolver().getType(uri);} catch (RuntimeException ignored) {}
+            if (name==null || name.isEmpty()) {
+                String end=type==null ? null : MimeTypeMap.getSingleton().getExtensionFromMimeType(type);
+                name="shared."+(end==null ? "bin" : end);
+            }
+            String id=String.valueOf(++sharedCount);
+            shared.put(id,uri);
+            return new org.json.JSONObject().put("id",id).put("name",name).put("size",size).put("type",type==null ? "" : type);
         }
         @JavascriptInterface public boolean clear() {
             try {

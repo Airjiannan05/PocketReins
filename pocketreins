@@ -2,7 +2,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 if ! command -v node >/dev/null || ! command -v npm >/dev/null; then
-  echo "请安装 Node.js 22.15 或更高版本（含 npm）。" >&2
+  echo "请安装 Node.js 22.16 或更高版本（含 npm）。" >&2
   exit 1
 fi
 if [[ ! -d "$HERE/node_modules/ws" ]]; then

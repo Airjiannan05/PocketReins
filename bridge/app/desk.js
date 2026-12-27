@@ -7,8 +7,11 @@ import {basename,dirname,join,relative,resolve,sep} from 'node:path'
 import {imageType,mimeOf,names,safeName} from '../wechat/hub.js'
 import {maxMedia} from '../wechat/ilink.js'
 import {modes} from '../wechat/sessions.js'
-import {changes,diff} from './changes.js'
+import {changes,diff,valid} from './changes.js'
+import {addProject,folders,occupied,removeProject} from './projects.js'
 import {Table} from './table.js'
+import {track} from './track.js'
+import {redo,revert,undone} from './undo.js'
 
 const queueLimit=5,fileLimit=10
 // Raw bytes per message. Small enough that a stop or an approval never waits long behind one.
@@ -45,6 +48,8 @@ export class Desk {
     this.epoch=randomBytes(9).toString('hex')
     this.uploads=new Map()
     this.table=new Table(hub)
+    this.kept=join(dirname(hub.inbox),'undone')
+    this.writing=Promise.resolve()
   }
   // Files arrive in order, piece by piece, into the same private folder as those from WeChat.
   put({file,name,size,offset,data}) {
@@ -142,6 +147,23 @@ export class Desk {
       here:l===lane,busy:!!l.busy,ask:!!l.requests.length,step:l.busy?l.step:l.unseen?'已结束，还没查看':'空闲',since:l.busy?l.since:null,
       task:l.busy?cut(l.busy.text,120):'',queue:l.queue.length}))}
   }
+  // Changes files of the project. One after another, and never while an agent is at work there.
+  write(dir,work) {
+    const mine=this.writing.then(()=>{
+      if (occupied(this.hub,dir)) throw Error('Agent 正在这个项目里工作，请等任务结束')
+      return work()
+    })
+    this.writing=mine.catch(()=>{})
+    return mine
+  }
+  // The project itself, or a folder inside of it that has a git of its own.
+  repo(lane,name) {
+    if (!name) return lane.dir
+    valid(name)
+    const dir=join(lane.dir,name)
+    if (this.hub.root(dir)!==dir) throw Error('只能查看允许的项目目录')
+    return dir
+  }
   known(v) {return !!v && this.hub.state.dirs.includes(v.dir) && Object.hasOwn(this.hub.bins,v.agent)}
   lane(view) {
     const {hub}=this
@@ -161,6 +183,7 @@ export class Desk {
       epoch:this.epoch,computer:hostname(),wechat:!!hub.api,modes,version:this.version,
       release:this.release && {version:this.release.version,code:this.release.code,size:this.release.size,sha256:this.release.sha256},
       projects:hub.state.dirs.map(d=>({dir:d,name:basename(d),path:d.replace(homedir(),'~')})),
+      adds:!!hub.state.allow?.length,
       agents:Object.keys(hub.bins).map(id=>({id,name:names[id]})),
       view:{dir:lane.dir,agent:lane.agent},
       mode:lane.config.mode||'default',model:lane.config.model||'',effort:lane.config.effort||'',usage:lane.config.usage||null,session:lane.config.session||'',approveAll:!!lane.approveAll,
@@ -255,8 +278,16 @@ export class Desk {
       if (!this.service) throw Error('电脑端不在后台运行，请在电脑上重新启动')
       this.service.leave()
     } else if (m.op==='files') return this.files(lane,m.path)
-    else if (m.op==='changes') return changes(lane.dir,m.rev,p=>hub.sendable(p,lane.dir))
-    else if (m.op==='diff') return diff(lane.dir,m,p=>hub.sendable(p,lane.dir))
+    else if (m.op==='folders') return folders(hub,m.path)
+    else if (m.op==='project-add') return addProject(hub,m.dir)
+    else if (m.op==='project-remove') removeProject(hub,m.dir)
+    else if (['changes','diff','track','revert','undone','redo'].includes(m.op)) {
+      const dir=this.repo(lane,m.repo),read=p=>hub.sendable(p,dir)
+      if (m.op==='changes') return {...await changes(dir,m.rev,read),undone:undone(dir,this.kept).list.length}
+      if (m.op==='diff') return diff(dir,m,read)
+      if (m.op==='undone') return undone(dir,this.kept)
+      return this.write(dir,()=>m.op==='track'?track(dir,{start:m.start===true}):m.op==='revert'?revert(dir,m,this.kept):redo(dir,m,this.kept))
+    }
     else if (m.op==='compact') hub.compact(lane,'app')
     else if (m.op==='set') {
       if (m.name==='mode' && Object.hasOwn(modes,m.value)) lane.config.mode=m.value

@@ -274,7 +274,7 @@ $$\unknowncommand{x}+1$$
   // What changed, word by word in a paper and line by line in code.
   const git=(...a)=>execFileSync('git',['-c','user.name=t','-c','user.email=t@example.com','-c','commit.gpgsign=false',...a],{cwd:f.projects[0],stdio:'ignore'})
   await tool('代码改动')
-  assert.match(await page.waitForSelector('#content p:has-text("git init")').then(n=>n.textContent()),/没有用 git/)
+  assert.match(await page.waitForSelector('#content p:has-text("git")').then(n=>n.textContent()),/没有用 git/)
   await back()
   mkdirSync(f.projects[0]+'/src')
   writeFileSync(f.projects[0]+'/main.tex','We show that the method gives a small gain on all tasks.\n我们的方法在所有任务上都有提升。\n')
